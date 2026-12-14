@@ -17,7 +17,7 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 | VC_Poll | `test_decoder.py::test_bit_exact` |
 | VC_ReleaseFrame | `test_decoder.py::test_bit_exact` |
 | VC_ReleasePacket | `test_encoder.py::test_h264_encode` |
-| VC_Flush | `test_decoder.py::test_flush_replays` |
+| VC_Flush | `test_decoder.py::test_every_end_gives_all_frames`, `test_decoder.py::test_every_end_open_gop`, `test_decoder.py::test_flush_replays` |
 | VC_SetAttrs | `test_decoder.py::test_resignal`, `test_encoder.py::test_key_frame_on_request` |
 | VC_QueryCodec | `test_library.py::test_codec_table` |
 | VC_GetBackendInfo | `test_vcinfo.py::test_counters` |

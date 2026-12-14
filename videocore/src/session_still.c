@@ -425,7 +425,7 @@ static LONG still_start(struct vc_session *session)
 
 	const struct vc_shape *shape = &session->shape;
 	set_shape_frames(&session->output_set, &shape->geometry, shape->format, &shape->dest);
-	error = set_attach(session, &session->output_set, NULL, session->decoder_out);
+	error = set_attach(session, &session->output_set, NULL, 0, session->decoder_out);
 	if (error == 0)
 		error = mmal_port_enable(base, session->decoder_out);
 	if (error != 0)

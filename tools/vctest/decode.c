@@ -8,13 +8,13 @@
  * FRAMED sends one access unit per packet with timestamps,
  * FLUSH n calls VC_Flush() after n frames and sends the stream again from
  * its start (timestamps 1000 s on: a frame with an older one after the flush
- * is stale).  AGAIN n (with FRAMED) goes on after the end of stream, n times:
- * VC_Flush() and the stream again, as a player goes back from a film's end.
- * Each run is counted by itself (run.N.frames), compared with REF again, and
- * must give as many frames as the first, none of them after its end
- * (run.N.late).  EXTRADATA (with FRAMED) takes the parameter sets before the
- * first picture (H.264's SPS and PPS, H.265's VPS, SPS and PPS) out of the
- * stream and passes them as VCA_Extradata, PAD n zero bytes after them
+ * is stale).  AGAIN n goes on after the end of stream, n times: VC_Flush()
+ * and the stream again, as a player goes back from a film's end.  Each run is
+ * counted by itself (run.N.frames), compared with REF again, and must give as
+ * many frames as the first, none of them after its end (run.N.late).
+ * EXTRADATA (with FRAMED) takes the parameter sets before the first picture
+ * (H.264's SPS and PPS, H.265's VPS, SPS and PPS) out of the stream and
+ * passes them as VCA_Extradata, PAD n zero bytes after them
  * (Annex-B's trailing_zero_8bits) to make it larger; CONFIG file passes a
  * file as VCA_Extradata instead (an avcC or hvcC record), TAG fourcc opens
  * the session with it as VCA_CodecTag, COLORSPACE name with it as
@@ -693,6 +693,9 @@ static LONG stream_restart(struct decode *d)
 	d->scan_pos = 0;
 	d->au_len = 0;
 	d->au_index = 0;
+	if (!d->framed)
+		Seek(d->file, 0, OFFSET_BEGINNING);
+	d->in_bytes = 0; /* the last packet is known by them */
 	d->eof_sent = FALSE;
 	LONG rc = VC_Flush(d->s);
 	if (rc != 0)
@@ -1112,12 +1115,6 @@ static void decode_again(struct decode *d)
 {
 	if (d->again == 0)
 		return;
-	if (!d->framed)
-	{
-		kv_str("fail", "AGAIN needs FRAMED");
-		d->failed = TRUE;
-		return;
-	}
 	ULONG first = d->frames;
 	for (ULONG n = 0; d->eos_seen && !d->failed; n++)
 	{

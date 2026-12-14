@@ -4,6 +4,9 @@
   10-bit video has a line of its own for it, with the largest picture at that depth, so a
   player can choose among an HLS stream's picture sizes before it opens one. The
   VideoCore's decoders take 8 bits. `VCInfo CODECS` shows it.
+- **The last pictures of an H.264 film come every time.** Once a film had played to its
+  end, going back and playing to the end again left out its last pictures, and a jump to
+  just before the end could show no picture at all. They now come at every end.
 - **For programmers:** the new field is `VCCodecInfo.BitDepth`, read with `VC_HAS_FIELD()`.
   A codec can now have a row for each depth; look for one that takes your stream instead of
   stopping at the codec's first. Codec drivers fill it from the backend interface 1.3 on;

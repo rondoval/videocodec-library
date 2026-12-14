@@ -278,8 +278,8 @@ static BOOL poll_input(struct vc_session *session, struct VCItem *item)
 	while ((buffer = mmal_port_take(session->base, session->input_port)) != NULL) /* an input port queues no event */
 	{
 		struct vc_object *object = CONTAINER_OF(buffer, struct vc_object, buffer);
-		if (object == session->config)
-			continue; /* the codec configuration, read: the backend's until the close */
+		if (object == session->config || object == session->sequence_end)
+			continue; /* the decoder's own input, read: the backend's until the close */
 		PERF_ADD(&session->base->perf, VCPERF_IN_VPU, object->stamp);
 		input_item(object, item);
 		return TRUE;

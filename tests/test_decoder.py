@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from videocodectest.material import ffmpeg
+from videocodectest.material import TAIL_FRAMES, ffmpeg
 from videocodectest.pictures import psnr, y_planes
 from videocodectest.tools import assert_nothing_left, vctest
 
@@ -125,6 +125,38 @@ def test_flush_replays(device, material, extra):
     assert r.passed, r.kv.get("fail")
     assert r.num("flush.rc") == 0 and r.num("flush.frames") > 0
     assert r.num("flush.stale") == 0 and r.num("flush.untimed") == 0
+
+
+AGAIN = 3  # ends of stream behind the first, each with a flush and the stream again
+
+
+def run_frames(r):
+    """The frames of each run of DECODE AGAIN, the first included; none may have come after its run's end."""
+    assert [r.num(f"run.{n}.late") for n in range(AGAIN + 1)] == [0] * (AGAIN + 1)
+    return [r.num(f"run.{n}.frames") for n in range(AGAIN + 1)]
+
+
+@pytest.mark.parametrize("extra", [pytest.param("", id="native"), pytest.param("OUTFORMAT RGBA32", id="through-isp")])
+@pytest.mark.parametrize("packets", [pytest.param("FRAMED", id="framed"), pytest.param("", id="unframed")])
+@pytest.mark.covers("VC_Flush")
+def test_every_end_gives_all_frames(device, material, packets, extra):
+    """The last two pictures of a film, played to the end four times in one session (VC_Flush() between), as a player goes
+    back and forth there: both come every time, though the firmware gives up what it holds back at the first end only."""
+    r = decode(device, material, "tail.h264", f"{packets} AGAIN {AGAIN} {extra}", ref=extra == "", timeout=60)
+    assert r.passed, r.kv.get("fail")
+    assert run_frames(r) == [TAIL_FRAMES] * (AGAIN + 1)
+    if extra == "":
+        assert r.num("ref.mismatches") == 0
+
+
+@pytest.mark.covers("VC_Flush")
+def test_every_end_open_gop(device, material):
+    """The same with a stream that starts at a key picture that is no IDR picture: what the codec sends the decoder at an
+    end (an end of sequence, which H.264 wants an IDR picture after) costs the next run no frame."""
+    r = decode(device, material, "open-gop.h264", f"FRAMED NOHASH AGAIN {AGAIN}", ref=False, timeout=60)
+    assert r.passed, r.kv.get("fail")
+    frames = run_frames(r)
+    assert frames[0] > 0 and frames == frames[:1] * (AGAIN + 1)
 
 
 @pytest.mark.covers("VCA_OutputFormat", "VCA_ConverterName")

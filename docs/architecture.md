@@ -507,6 +507,7 @@ The measurements behind each row and the sources are in
 | Raises no FORMAT_CHANGED for a decoder started at the stream's own size | Starts it at a size no stream has |
 | Reports a pixel aspect of 1/1 whatever the SPS says | Reads the aspect from the SPS |
 | Converts YUV to RGB as full-range BT.601 whatever the stream or the ports say | Gives the ISP a matrix for the pictures' own colour space (5.3) |
+| Gives up the pictures an H.264 decoder holds back for their order at its first end mark only, not at one after a flush | Every end mark goes on an end-of-sequence NAL unit of the backend's own, behind the client's last packet |
 | Needs a JPEG marked as one whole picture, or waits for the next | One whole picture per packet, each packet marked |
 | Drops a picture carrying the end flag through an I420 tunnel, and ignores a change of shape there | The tunnel is opaque |
 | Loses the first picture if the tunnel starts before the ISP's output | The output runs, frames out, first |

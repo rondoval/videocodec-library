@@ -295,6 +295,28 @@ def _two(cache: Path) -> None:
 RECIPES["two.framemd5"] = RECIPES["two.h264"]
 
 
+TAIL_FRAMES = 2  # fewer than clip42's reorder depth needs before the decoder gives a picture by itself
+
+
+@recipe("tail.h264", "clip42.h264")
+def _tail(cache: Path) -> None:
+    # what is left of a film behind its last key picture: the decoder gives these only at the end of the stream
+    ffmpeg(*_clip42_input(cache), "-c", "copy", "-frames:v", str(TAIL_FRAMES), "-f", "h264", str(cache / "tail.h264"))
+    framemd5(cache, "tail")
+
+
+RECIPES["tail.framemd5"] = RECIPES["tail.h264"]
+
+
+@recipe("open-gop.h264", "clip42.h264")
+def _open_gop(cache: Path) -> None:
+    # joined at a key picture that is no IDR picture, as a player joins a broadcast: a key picture every ten, with three B pictures
+    # between two others (b-adapt=0) the second is the tenth to be decoded, and the nine before it are left out
+    ffmpeg(*_clip42_input(cache), "-frames:v", "40", *X264_41[:-2], "-x264-params",
+           "open-gop=1:keyint=10:min-keyint=10:scenecut=0:bframes=3:b-adapt=0", "-bsf:v", "noise=drop='lt(n,9)'", "-f", "h264",
+           str(cache / "open-gop.h264"))
+
+
 def _wide(cache: Path, name: str, sar: str) -> None:
     """720x576 of wide pixels, as a 16:9 TV picture is stored.
 

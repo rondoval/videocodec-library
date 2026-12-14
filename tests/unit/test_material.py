@@ -19,7 +19,7 @@ def test_cache_dir_carries_the_version(tmp_path):
 def test_every_hwcycle_file_has_a_recipe():
     for name in ("clip42.h264", "clip42.framemd5", "frame0.i420", "frame800.i420", "clip30.i420", "pic.jpg", "pic640.jpg",
                  "prog.jpg", "two.h264", "two.framemd5", "wide.h264", "wide-idc.h264", "stills", "l-base.h264", "l-base.framemd5",
-                 "l-level3.h264", "l-level5.h264", "l-level62.h264",
+                 "tail.h264", "tail.framemd5", "open-gop.h264", "l-level3.h264", "l-level5.h264", "l-level62.h264",
                  "l-ref8.h264", "l-ref16.h264", "l-rate41.h264", "l-rate42.h264", "l-rate5.h264", "l-1920x1200.h264",
                  "l-3840x2160.framemd5", "l-high10.h264", "l-high422.h264", "pattern.png", "pattern.jpg", "pattern.h264",
                  "two-pattern.h264", "two-pattern.framemd5"):

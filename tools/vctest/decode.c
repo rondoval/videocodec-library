@@ -8,7 +8,11 @@
  * FRAMED sends one access unit per packet with timestamps,
  * FLUSH n calls VC_Flush() after n frames and sends the stream again from
  * its start (timestamps 1000 s on: a frame with an older one after the flush
- * is stale).  EXTRADATA (with FRAMED) takes the parameter sets before the
+ * is stale).  AGAIN n (with FRAMED) goes on after the end of stream, n times:
+ * VC_Flush() and the stream again, as a player goes back from a film's end.
+ * Each run is counted by itself (run.N.frames), compared with REF again, and
+ * must give as many frames as the first, none of them after its end
+ * (run.N.late).  EXTRADATA (with FRAMED) takes the parameter sets before the
  * first picture (H.264's SPS and PPS, H.265's VPS, SPS and PPS) out of the
  * stream and passes them as VCA_Extradata, PAD n zero bytes after them
  * (Annex-B's trailing_zero_8bits) to make it larger; CONFIG file passes a
@@ -62,7 +66,7 @@
 
 const char decode_template[] =
     "FILE/A,REF/K,OUT/K,FRAMES/N,NOHASH/S,ENCODING/K,VERBOSE/S,FRAMED/S,FPS/N,OUTFORMAT/K,FLUSH/N,BACKEND/K,EXTRADATA/S,PAD/N,NOPTS/S,NORATE/S,PACKET/N,"
-    "HASHES/S,CONFIG/K,TAG/K,KEEP/S,RESIGNAL/N,IMPORT/K/N,IMPORTFRAMES/K/N,WIDTH/K/N,HEIGHT/K/N,COLORSPACE/K";
+    "HASHES/S,CONFIG/K,TAG/K,KEEP/S,RESIGNAL/N,IMPORT/K/N,IMPORTFRAMES/K/N,WIDTH/K/N,HEIGHT/K/N,COLORSPACE/K,AGAIN/K/N";
 
 enum
 {
@@ -92,11 +96,13 @@ enum
 	ARG_IMPORTFRAMES,
 	ARG_WIDTH,
 	ARG_HEIGHT,
-	ARG_COLORSPACE
+	ARG_COLORSPACE,
+	ARG_AGAIN
 };
 
 #define DECODE_PACKETS 4               /* the session's input packets */
-#define FLUSH_PTS ((VCTime)1000000000) /* FLUSH: the restarted stream's timestamps, 1000 s on */
+#define FLUSH_PTS ((VCTime)1000000000) /* FLUSH, AGAIN: a restarted stream's timestamps, 1000 s on from the last run's */
+#define LATE_MS 300u                   /* AGAIN: how long after a run's end a late frame is waited for */
 #define NO_LIMIT 0xffffffffu
 #define KEEP_ROW_STEP 16u /* KEEP sums every 16th row: enough to see a picture written over */
 #define DECODE_IMPORTS 8u /* IMPORT and IMPORTFRAMES: the most of each */
@@ -134,7 +140,11 @@ struct decode
 	u32 t_hash, t_wait;
 	UBYTE digest[16];
 	ULONG outfmt; /* the frames' format: I420 hashed, any other counted (through the ISP) */
-	/* FLUSH: VC_Flush() after flush_at frames, then the stream again from its start, its timestamps FLUSH_PTS on */
+	ULONG run; /* the stream's restarts so far (FLUSH, AGAIN): its timestamps are FLUSH_PTS further on at each */
+	/* AGAIN: the stream again after its end, so many times; why a run of them was wrong */
+	ULONG again;
+	const char *again_why;
+	/* FLUSH: VC_Flush() after flush_at frames, then the stream again from its start */
 	ULONG flush_at, au_index, after_flush, stale, untimed;
 	LONG flush_rc;
 	BOOL flushed;
@@ -498,7 +508,7 @@ static void handle_frame(struct decode *d, const struct VCFrame *f)
 	}
 	if (d->flushed && f->Pts == VC_TIME_UNKNOWN)
 		d->untimed++;
-	else if (d->flushed && f->Pts < FLUSH_PTS)
+	else if (d->flushed && f->Pts < (VCTime)d->run * FLUSH_PTS)
 	{
 		if (d->stale++ < 3)
 			kv_note("frame %lu after the flush is stale: pts %lu", d->frames, (ULONG)f->Pts);
@@ -602,7 +612,7 @@ static void fill_packet(struct decode *d, struct VCPacket *pk)
 	if (d->eof_sent || d->failed)
 	{
 		if (d->idle_n < DECODE_PACKETS)
-			d->idle[d->idle_n++] = pk; /* nothing more to send: idle, unless a FLUSH sends the stream again */
+			d->idle[d->idle_n++] = pk; /* nothing more to send: idle, unless the stream is sent again */
 		return;
 	}
 	ULONG flags = 0;
@@ -629,7 +639,7 @@ static void fill_packet(struct decode *d, struct VCPacket *pk)
 			d->au_pos += (ULONG)n;
 			d->au_len -= (ULONG)n;
 			if (!d->nopts)
-				ts = (d->flushed ? FLUSH_PTS : 0) + (VCTime)d->au_index * 1000000 / (VCTime)d->fps;
+				ts = (VCTime)d->run * FLUSH_PTS + (VCTime)d->au_index * 1000000 / (VCTime)d->fps;
 			if (d->au_len == 0)
 			{
 				flags |= VCPF_FrameEnd;
@@ -671,29 +681,42 @@ static void fill_packet(struct decode *d, struct VCPacket *pk)
 }
 
 /**
- * decode_flush() - FLUSH: drop what the session holds, then send the stream again from its start.
+ * stream_restart() - Drop what the session holds, then send the stream again from its start (FLUSH, AGAIN).
  * @d: the decode
+ *
+ * Return: VC_Flush()'s error, the run failed, or 0.
  */
-static void decode_flush(struct decode *d)
+static LONG stream_restart(struct decode *d)
 {
 	d->flushed = TRUE;
+	d->run++;
 	d->scan_pos = 0;
 	d->au_len = 0;
 	d->au_index = 0;
 	d->eof_sent = FALSE;
-	d->flush_rc = VC_Flush(d->s);
-	kv_unum("flush.after", d->frames);
-	kv_num("flush.rc", d->flush_rc);
-	if (d->flush_rc != 0)
+	LONG rc = VC_Flush(d->s);
+	if (rc != 0)
 	{
 		kv_str("fail", "VC_Flush failed");
 		d->failed = TRUE;
-		return;
+		return rc;
 	}
 	ULONG idle_n = d->idle_n; /* fill_packet() may park them again */
 	d->idle_n = 0;
 	for (ULONG i = 0; i < idle_n; i++)
 		fill_packet(d, d->idle[i]);
+	return 0;
+}
+
+/**
+ * decode_flush() - FLUSH: the stream again from its start, in mid-stream.
+ * @d: the decode
+ */
+static void decode_flush(struct decode *d)
+{
+	kv_unum("flush.after", d->frames);
+	d->flush_rc = stream_restart(d);
+	kv_num("flush.rc", d->flush_rc);
 }
 
 /**
@@ -1048,6 +1071,74 @@ static void decode_loop(struct decode *d)
 }
 
 /**
+ * run_late() - AGAIN: the frames that come after their run's end.
+ * @d: the decode, its end of stream seen
+ *
+ * Until the session has given nothing for LATE_MS.
+ *
+ * Return: how many.
+ */
+static ULONG run_late(struct decode *d)
+{
+	ULONG late = 0;
+	do
+	{
+		struct VCItem it;
+		while (VC_Poll(d->s, &it))
+		{
+			if (it.Type == VCIT_PacketReturned)
+				fill_packet(d, it.u.Packet); /* the end is sent: it is kept for the next run */
+			else if (it.Type == VCIT_Event)
+				handle_event(d, &it.u.Event);
+			else if (it.Type == VCIT_Frame)
+			{
+				kv_note("a frame after the end: pts %lu", (ULONG)it.u.Frame->Pts);
+				VC_ReleaseFrame(d->s, it.u.Frame);
+				late++;
+			}
+		}
+	} while ((waiter_wait(&d->t->waiter, 0, LATE_MS) & waiter_sigmask(&d->t->waiter)) != 0);
+	return late;
+}
+
+/**
+ * decode_again() - AGAIN: after the stream's end, the flush and the stream again, so many times.
+ * @d: the decode, its first run over
+ *
+ * Every run's facts go out as run.N.*, the first run's too.  A run that
+ * fails, or finds no end, is the last.
+ */
+static void decode_again(struct decode *d)
+{
+	if (d->again == 0)
+		return;
+	if (!d->framed)
+	{
+		kv_str("fail", "AGAIN needs FRAMED");
+		d->failed = TRUE;
+		return;
+	}
+	ULONG first = d->frames;
+	for (ULONG n = 0; d->eos_seen && !d->failed; n++)
+	{
+		ULONG late = run_late(d);
+		kv_unum(kv_at("run", n, "frames"), d->frames);
+		kv_unum(kv_at("run", n, "late"), late);
+		if (d->frames != first)
+			d->again_why = "a run after the end of stream gave another number of frames";
+		else if (late != 0)
+			d->again_why = "frames came after their end of stream";
+		if (n == d->again)
+			return;
+		keep_release(d);
+		d->frames = 0;
+		d->eos_seen = FALSE;
+		if (stream_restart(d) == 0)
+			decode_loop(d);
+	}
+}
+
+/**
  * decode_summary() - The run's numbers, and its verdict.
  * @d:     the decode
  * @total: the run's microseconds
@@ -1076,7 +1167,7 @@ static int decode_summary(struct decode *d, u32 total)
 	digest_text(in_digest, in_text);
 	kv_str("input.md5", in_text);
 	kv_unum("input.aus", d->sent_frames);
-	const char *why = NULL;
+	const char *why = d->again_why;
 	if (d->ref != NULL)
 	{
 		BOOL count_differs = d->frames != d->ref_count && d->max_frames == NO_LIMIT;
@@ -1169,6 +1260,7 @@ int do_decode(struct tool *t, LONG *args)
 	d.outfmt = outfmt_name != NULL ? format_of_name(outfmt_name) : VCF_I420;
 	d.hash = args[ARG_NOHASH] == 0 && (d.outfmt == VCF_I420 || d.outfmt == VCF_NV12_COL128);
 	d.flush_at = arg_num(args, ARG_FLUSH, 0);
+	d.again = arg_num(args, ARG_AGAIN, 0);
 	d.keep = args[ARG_KEEP] != 0;
 	d.keep_sessions_min = NO_LIMIT;
 	d.resignal_at = arg_num(args, ARG_RESIGNAL, 0);
@@ -1298,6 +1390,7 @@ int do_decode(struct tool *t, LONG *args)
 	u32 t_start = get_time();
 	decode_import(&d);
 	decode_loop(&d);
+	decode_again(&d);
 	keep_release(&d);
 	rc = decode_summary(&d, get_time() - t_start);
 	decode_backends();

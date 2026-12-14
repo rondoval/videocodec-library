@@ -289,7 +289,9 @@ let them go when a picture would not fit.
 ### 2.5 Backends and codec memory
 
 `VC_QueryCodec(index, &info)` lists every backend's codec rows (index 0
-upward until it fails): codec, kind, size limit, `MaxLevel`, pixel formats
+upward until it fails): codec, kind, size limit, `MaxLevel`, `BitDepth` (a
+decoder that takes 8 and 10 bits has a row for each, with the limits it has at
+that depth), pixel formats
 (`OutputFormats`, a mask: `info.OutputFormats & VCF_MASK(VCF_RGB16)`), the backend's
 name, the row's priority and what it serves (`Flags`: `VCCF_Session`,
 `VCCF_Image`), and `Tag`, the one form of the codec the row serves (below).

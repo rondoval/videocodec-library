@@ -28,6 +28,7 @@
 #include <videocodec_private.h>
 
 #define BE_FROM_NODE(node) ((struct vc_backend *)(node))
+#define VC_DEPTH_UNSAID 8u /* the BitDepth of a row whose backend does not say: built for an ABI before 1.3, or 8 bits is all it takes */
 #define VC_CAPS_MAX 64 /* codec table rows read from one backend: a bound against one that never says "no more" */
 
 /* ---- names ----------------------------------------------------------------------- */
@@ -85,7 +86,8 @@ static struct vc_backend *backend_by_name(struct VideoCodecBase *base, const cha
  * @backend: the backend; @backend->library and @backend->name set
  * @rows:    the rows it has, as VCB_GetInfo() reported (VCInfo.Codecs)
  *
- * Rows are kept as the backend gave them; the backend name and what a chain
+ * Rows are kept as the backend gave them, but for a bit depth it did not
+ * say, which becomes VC_DEPTH_UNSAID; the backend name and what a chain
  * adds (ChainOutputFormats) are written when a row is handed out, by
  * VC_QueryCodec().  At most VC_CAPS_MAX rows are read; a backend that
  * answers fewer than it reported keeps the rows it gave (@backend->ncaps
@@ -115,6 +117,8 @@ static BOOL read_codec_table(struct VideoCodecBase *base, struct vc_backend *bac
 		row->Size = sizeof(struct VCCodecInfo);
 		if (VCB_QueryCodec(i, row) != 0)
 			break;
+		if (row->BitDepth == 0)
+			row->BitDepth = VC_DEPTH_UNSAID;
 		backend->ncaps = i + 1u;
 	}
 	return TRUE;

@@ -131,6 +131,8 @@ static int do_codecs(void)
 		Printf((CONST_STRPTR) " %s: up to %ldx%ld", kind_name(ci.Kind), ci.MaxWidth, ci.MaxHeight);
 		if (ci.MaxLevel != 0)
 			Printf((CONST_STRPTR) ", level %ld.%ld", ci.MaxLevel / 10u, ci.MaxLevel % 10u);
+		if (VC_HAS_FIELD(ci.Size, struct VCCodecInfo, BitDepth))
+			Printf((CONST_STRPTR) ", %ld bits", ci.BitDepth);
 		formats_print("writes", ci.OutputFormats);
 		if (VC_HAS_FIELD(ci.Size, struct VCCodecInfo, ChainOutputFormats))
 			formats_print("chained", ci.ChainOutputFormats);

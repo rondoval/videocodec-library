@@ -447,7 +447,11 @@ struct VCItem
 	} u;
 };
 
-/* One thing a backend can do: call VC_QueryCodec() with index 0, 1, 2 and so on until it fails */
+/*
+ * One thing a backend can do: call VC_QueryCodec() with index 0, 1, 2 and so on until it fails.  A backend may have
+ * several rows for a codec, each with limits of its own: for the forms of the codec (Tag), or for its bit depths
+ * (BitDepth).  It decodes a stream when one of them takes it.
+ */
 struct VCCodecInfo
 {
 	ULONG Size;  /* set it to sizeof(struct VCCodecInfo) before the call */
@@ -465,6 +469,10 @@ struct VCCodecInfo
 	/* VCF_MASK() of each VCF_* a session of this decoder row also writes, through a converter the library puts behind
 	   it (none of OutputFormats); filled by the library, 0 on other rows */
 	ULONG ChainOutputFormats;
+	/* the bits a sample of the pictures the row takes: 8 or 10.  A decoder whose limits depend on the depth has a row for
+	   each, with the size, level and formats it has at that depth.  A backend that does not say (0) gets 8 from the
+	   library */
+	ULONG BitDepth;
 };
 
 /* VCCodecInfo.Flags */

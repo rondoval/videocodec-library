@@ -176,6 +176,16 @@ what a chain would add to a decoder's row (`ChainOutputFormats`) by asking
 the same converter choice for each format, so a client can pick its format
 before the open and the open agrees with it.
 
+A row holds for one bit depth (`BitDepth`, backend ABI 1.3), since a decoder's
+limits can depend on it: `rpivid.codec` has an H.265 row for 8 bits, up to 4K
+at 60 pictures a second, and one for 10 bits, up to 1920x1088 at 60. A player
+that has to choose before it opens anything, among the picture sizes of an HLS
+film for one, looks for a row that takes the codec, the depth and the size. A
+backend that does not say its depth takes 8 bits: the library writes that into
+its rows. The open itself goes by the codec alone, as the stream's depth is not
+known by then; the backend refuses a stream past its limits when its header
+arrives.
+
 Every structure the client sees starts with `Size` and grows only at its end.
 
 ### 4.2 Backends

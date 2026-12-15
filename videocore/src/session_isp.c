@@ -358,7 +358,7 @@ static LONG isp_output_configure(struct vc_session *session)
 		return VCERR_BADPARAM;
 	}
 	isp_colors_set(session);
-	return set_attach(session, &session->output_set, NULL, port);
+	return set_attach(session, &session->output_set, NULL, 0, port);
 }
 
 /**

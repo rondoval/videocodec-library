@@ -24,7 +24,7 @@ tools/vctest/decode.c:codec_of 41 0.6: as the code was when the gate came
 tools/vctest/decode.c:decode_loop 23 0.6: as the code was when the gate came
 tools/vctest/decode.c:decode_summary 23 0.6: as the code was when the gate came
 tools/vctest/decode.c:do_decode 49 0.6: as the code was when the gate came
-tools/vctest/decode.c:fill_packet 20 0.6: as the code was when the gate came
+tools/vctest/decode.c:fill_packet 19 0.6: as the code was when the gate came
 tools/vctest/decode.c:handle_frame 43 0.6: as the code was when the gate came
 tools/vctest/decode.c:load_ref 21 0.6: as the code was when the gate came
 tools/vctest/decode.c:nal_kind 17 0.6: as the code was when the gate came

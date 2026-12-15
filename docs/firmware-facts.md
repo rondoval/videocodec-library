@@ -35,10 +35,23 @@ be done. Add a fact here when a measurement finds one.
 * **A hole in a stream** (the same runs). Predicted frames or a key frame lost, it
   goes on without an error, one picture per frame, damaged until the next key
   frame, which is exact again.
+* **The end mark empties the H.264 decoder only once** (`VCTest DECODE AGAIN`, CM4. A decoder holds back as many pictures as the stream's reorder depth
+  (two with x264's defaults) until it knows that none goes before them. The end mark
+  gets them out the first time in the component's life. At every later one, after a
+  flush, exactly that many stay inside: streams of 2, 5, 25 and 100 pictures gave 0,
+  3, 23 and 98, natively and through the ISP, and a stream without reordering lost
+  none. These, tried one at a time, change nothing: the input port off and on before
+  or after the flush, all ports off and on, two flushes, the output flushed before
+  the input, the discontinuity flag on the next packet. An end-of-sequence NAL unit
+  (type 10) ahead of the end mark or with it gets the pictures out every time. H.264
+  wants an IDR picture after one, but the decoder goes on after the flush with any
+  key picture it could have started at.
 * **Several slices a frame are not quite bit exact.** Constrained Baseline with 4
   slices a frame, the C930e's form: about 130 bytes of a 320x180 frame differ
   from ffmpeg, each by 1, in 9 frames of 170 from the camera and all of them from
-  x264. Cause not looked at.
+  x264. Cause not looked at, but slices are not all of it: ffmpeg's `testsrc2` at
+  720p from x264, one slice a frame, differs in the same way in every frame (550 to
+  800 bytes of 1.38 million, each by 1).
 * **JPEG through the video decoder** (MJPEG). Baseline only, "no support for
   progressive jpeg encode or decode"; the engine is unchanged from the Pi 0 to
   the Pi 4. Its output is YUV, so RGB needs the ISP. It joins no pieces. Unless

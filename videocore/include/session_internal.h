@@ -56,10 +56,11 @@
 struct VideoCoreBase;
 
 #define SESSION_SET_MAX 16                /* objects on one side of a session */
+#define SESSION_EXTRA_MAX 2               /* the backend's own beside them: a decoder's configuration and sequence end */
 #define SESSION_EVENTS_MAX 8              /* events waiting for the client's poll */
 #define SESSION_MAGIC 0x56505553u         /* 'VPUS' */
 
-_Static_assert(SESSION_SET_MAX + 1 <= CLIENT_PORT_BUFFERS_MAX, "a set and a decoder's codec configuration must fit on a port");
+_Static_assert(SESSION_SET_MAX + SESSION_EXTRA_MAX <= CLIENT_PORT_BUFFERS_MAX, "a set and a decoder's own input must fit on a port");
 
 /* What a session is, from the client's VCK_* and codec (kind_of()) */
 enum session_kind
@@ -200,6 +201,7 @@ struct vc_session
 	BOOL tunnelled;          /* the decoder feeds ril.isp, or ril.isp the encoder, inside the VPU */
 	struct vc_object *token; /* the output object that catches the stream's shape, until it is known */
 	struct vc_object *config; /* the decoder's codec configuration (VCA_Extradata), sent first; never the client's */
+	struct vc_object *sequence_end; /* an H.264 decoder's end-of-sequence unit, sent with each end mark; never the client's */
 	struct VCRational sps_par; /* the pixel aspect the H.264 SPS gives (the decoder reports 1/1); 0/0 for none */
 	ULONG sps_space;         /* VCCS_* the H.264 SPS gives (the decoder reports no matrix for full range); VCCS_Unknown for none */
 	BOOL memory_checked;     /* the codec heap was read for a decoder that gives no picture size */
@@ -319,8 +321,8 @@ LONG set_fill(struct vc_session *session, struct vc_set *set, BOOL is_frame, u32
 void set_empty(struct vc_session *session, struct vc_set *set);
 /* Whether the client holds any object of a set */
 BOOL set_at_client(const struct vc_set *set);
-/* Attach a set's objects to a port, one buffer each, and one more of the backend's; the set is fixed from then on */
-LONG set_attach(struct vc_session *session, struct vc_set *set, struct vc_object *extra, struct mmal_port *port);
+/* Attach a set's objects to a port, one buffer each, and more of the backend's; the set is fixed from then on */
+LONG set_attach(struct vc_session *session, struct vc_set *set, struct vc_object *const *extras, u32 extra_count, struct mmal_port *port);
 /* An imported set's buffer size: its smallest object's */
 void set_size_from_imports(struct vc_set *set);
 /* Whether a set meets a port's minimum count and size; VCERR_BADPARAM, logged with @what, if not */

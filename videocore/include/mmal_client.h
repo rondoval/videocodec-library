@@ -76,7 +76,7 @@ struct dma_pool;
 #define CLIENT_EVENT_BUFFERS 4         /* event buffers per component */
 #define CLIENT_EVENT_BUFFER_SIZE 512   /* bytes of each: a longer event is dropped */
 #define CLIENT_SCRATCH_SIZE 4096       /* memory nobody reads: a payload nobody keeps lands there, cut to this */
-#define CLIENT_PORT_BUFFERS_MAX 17     /* buffers attached to one port: a session's set and one of its own */
+#define CLIENT_PORT_BUFFERS_MAX 18     /* buffers attached to one port: a session's set and two of its own */
 #define CLIENT_PORT_ENCODINGS_MAX 48   /* encodings a port's list keeps; a longer one is cut */
 #define CLIENT_COMPONENT_NAME_MAX 64   /* the name kept (the logs, mmal_component_keep()); a longer one is cut and never kept */
 

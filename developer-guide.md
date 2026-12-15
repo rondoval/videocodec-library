@@ -289,7 +289,9 @@ let them go when a picture would not fit.
 ### 2.5 Backends and codec memory
 
 `VC_QueryCodec(index, &info)` lists every backend's codec rows (index 0
-upward until it fails): codec, kind, size limit, `MaxLevel`, pixel formats
+upward until it fails): codec, kind, size limit, `MaxLevel`, `BitDepth` (a
+decoder that takes 8 and 10 bits has a row for each, with the limits it has at
+that depth), pixel formats
 (`OutputFormats`, a mask: `info.OutputFormats & VCF_MASK(VCF_RGB16)`), the backend's
 name, the row's priority and what it serves (`Flags`: `VCCF_Session`,
 `VCCF_Image`), and `Tag`, the one form of the codec the row serves (below).
@@ -488,7 +490,7 @@ command's source say what the arguments do.
 | `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service), the Pi's timer and every backend's state and counters | `vchiq.*`, `timer.now`, `backend.N.*` |
 | `CODECS` | the codec table; `OF fourcc ...` the library's codec of each FourCC (`VC_CodecOfTag()`) | `codec.N.*`, `of.N.*` |
 | `MARK text` | a line in the debug log, the capture's self-test | |
-| `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5`; `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
+| `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5`; `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
 | `IMAGE` | a still picture through `VC_DecodeImage()`; `TIMEOUT ms` its `VCA_Timeout` | `header.*`, `image.*` |
 | `TOJPEG`, `CONVERT` | the other image calls; `SOURCE x,y,w,h` the part `CONVERT` reads (`VCA_SourceRect`) | `encode_image.*`, `convert.*` |
 | `ENCODE` | an H.264 encoder session over a raw file, I420 or any `FORMAT`, `OUTWIDTH` and `OUTHEIGHT` through the ISP; `PROFILE`, `LEVEL`, `RATE` (`VBR`, `CBR`) and `COLORSPACE` the session's; `PACE`, `PACKET`, `GAPS`, `ENDEMPTY`, `HOLD` for the tests | `encode.*`, `packet.N.*` |
@@ -714,7 +716,7 @@ skips when there is no capture or the build does not log.
 |---|---|
 | `test_vcinfo.py` | VCInfo as a product: the summary, COUNTERS, CODECS; `VC_CodecOfTag()` |
 | `test_library.py` | the codec table with what a chain adds; videocore.codec's refusals, called directly |
-| `test_decoder.py` | bit-exact decodes, the backend named or refused, the decoder's rate, two at once, a JPEG through the video decoder, flush and replay, a chain behind the decoder, the shape change, the pixel aspect; packets and frames of the program's own memory |
+| `test_decoder.py` | bit-exact decodes, the backend named or refused, the decoder's rate, two at once, a JPEG through the video decoder, flush and replay, every picture at each of several ends of stream, a chain behind the decoder, the shape change, the pixel aspect; packets and frames of the program's own memory |
 | `test_players.py` | VPUPlay full screen and in a window, the colour bars, LOOP, two players, an empty stream, the shape change and pixel aspect on screen; VCPlay |
 | `test_images.py` | the image calls: decode, convert, encode; every still format, refusals, cut and big pictures, the headers; VCShow; a camera's YUYV and NV12 through the converter, a converter session's rate, an input format it refuses; an image call's timeout, part of a picture converted |
 | `test_formats.py` | every further pixel format the converter offers, in and out, against ffmpeg's conversion; the ones it does not, refused |

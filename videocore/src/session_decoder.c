@@ -36,6 +36,7 @@
 #define H264_MAX_MACROBLOCKS 8192        /* level 4's frame size: the rows past it come out wrong */
 #define MJPEG_MAX_WIDTH 4096u            /* mjpeg_size_ok() */
 #define MJPEG_MAX_HEIGHT 1920u
+#define H264_NAL_END_OF_SEQUENCE 10      /* nal_unit_type: no picture after it needs one before it */
 #define H264_PROFILE_HIGH 100            /* profile_idc; the later ones allow 4:2:2, 4:4:4 or more than 8 bits */
 #define H264_PROFILE_CAVLC444 44         /* CAVLC 4:4:4 Intra, numbered below High */
 
@@ -307,7 +308,7 @@ LONG native_output_run(struct vc_session *session, u32 count, u32 size)
 	struct mmal_port *port = session->decoder_out;
 	LONG error = output_set_prepare(session, count, size);
 	if (error == 0)
-		error = set_attach(session, &session->output_set, NULL, port);
+		error = set_attach(session, &session->output_set, NULL, 0, port);
 	if (error == 0)
 		error = mmal_port_enable(session->base, port);
 	if (error != 0)
@@ -396,14 +397,16 @@ void token_free(struct vc_session *session)
  * The input is not checked against the port's minimum: the decoder joins
  * packets of any size the client chose.  A decoder's codec configuration
  * (session->config) is attached beside the set and goes first, flagged as
- * configuration, ahead of the client's first packet.
+ * configuration, ahead of the client's first packet.  Its end-of-sequence
+ * unit (session->sequence_end) is attached there too and waits for an end mark.
  *
  * Return: 0 or the error.
  */
 LONG decoder_input_start(struct vc_session *session)
 {
 	set_size_from_imports(&session->input_set);
-	LONG error = set_attach(session, &session->input_set, session->config, session->decoder_in);
+	struct vc_object *const extras[SESSION_EXTRA_MAX] = {session->config, session->sequence_end};
+	LONG error = set_attach(session, &session->input_set, extras, ARRAY_SIZE(extras), session->decoder_in);
 	if (error == 0)
 		error = component_run(session, session->decoder, session->decoder_in, NULL);
 	if (error == 0 && session->config != NULL)
@@ -563,25 +566,44 @@ static LONG decoder_packets(struct vc_session *session)
 }
 
 /**
- * decoder_config() - The codec configuration's own object: the caller's bytes, kept for the start.
- * @session: a decoder session at its open, params.Extradata still the caller's
- *
- * Any size goes: the configuration travels as a buffer of its own
- * (decoder_input_start()), not in the port's format, which holds at most
- * MMAL_EXTRADATA_MAX bytes.
+ * own_input_new() - An input object of the backend's, holding a copy of some bytes.
+ * @session: a decoder session at its open
+ * @bytes:   the bytes
+ * @size:    how many
+ * @object:  receives the object
  *
  * Return: 0 or VCERR_NOMEM.
  */
-static LONG decoder_config(struct vc_session *session)
+static LONG own_input_new(struct vc_session *session, const UBYTE *bytes, u32 size, struct vc_object **object)
 {
-	const struct VCSessionParams *params = &session->params;
-	if (params->Extradata == NULL || params->ExtradataSize == 0)
-		return 0;
-	session->config = object_new(session, FALSE, NULL, params->ExtradataSize);
-	if (session->config == NULL)
+	*object = object_new(session, FALSE, NULL, size);
+	if (*object == NULL)
 		return VCERR_NOMEM;
-	memcpy(session->config->buffer.data, params->Extradata, params->ExtradataSize);
+	memcpy((*object)->buffer.data, bytes, size);
 	return 0;
+}
+
+/**
+ * decoder_own_input() - What the backend sends beside the client's packets, kept until then.
+ * @session: a decoder session at its open, params.Extradata still the caller's
+ *
+ * The codec configuration goes at the start (decoder_input_start()).  Any
+ * size goes: it travels as a buffer of its own, not in the port's format,
+ * which holds at most MMAL_EXTRADATA_MAX bytes.  An H.264 decoder's
+ * end-of-sequence unit goes with every end mark (decoder_end_send()).
+ *
+ * Return: 0 or VCERR_NOMEM.
+ */
+static LONG decoder_own_input(struct vc_session *session)
+{
+	static const UBYTE end_of_sequence[] = {0, 0, 0, 1, H264_NAL_END_OF_SEQUENCE}; /* a start code and the unit, a header alone */
+	const struct VCSessionParams *params = &session->params;
+	LONG error = 0;
+	if (params->Extradata != NULL && params->ExtradataSize != 0)
+		error = own_input_new(session, params->Extradata, params->ExtradataSize, &session->config);
+	if (error == 0 && params->Codec == VCC_H264)
+		error = own_input_new(session, end_of_sequence, sizeof(end_of_sequence), &session->sequence_end);
+	return error;
 }
 
 /**
@@ -624,7 +646,7 @@ static LONG decoder_open(struct vc_session *session)
 	if (error == 0)
 		error = decoder_packets(session);
 	if (error == 0)
-		error = decoder_config(session);
+		error = decoder_own_input(session);
 	if (error != 0)
 		return error;
 
@@ -730,6 +752,33 @@ static LONG decoder_check_input(struct vc_session *session, const UBYTE *data, u
 }
 
 /**
+ * decoder_end_send() - Send the client's last packet, and the end mark behind it.
+ * @session: an H.264 decoder session, started, its end-of-sequence unit home
+ * @object:  the packet's object, in the client's hands
+ * @packet:  the packet, with or without data
+ * @flags:   its MMAL_BUFFER_HEADER_FLAG_*, the end mark's too
+ *
+ * The mark alone gets the pictures the decoder holds back for their order
+ * out of it only once in its life.  At every later end, after a flush, they
+ * stay in it, and of a short rest of a stream that is every picture.  An
+ * end-of-sequence unit gets them out each time, so the mark travels on one.
+ *
+ * Return: 0 or the error.  With the packet gone and the mark not, the session has failed.
+ */
+static LONG decoder_end_send(struct vc_session *session, struct vc_object *object, const struct VCPacket *packet, ULONG flags)
+{
+	LONG error = object_send(session, object, packet->Length, flags & ~(ULONG)MMAL_BUFFER_HEADER_FLAG_EOS, packet->Pts);
+	if (error != 0)
+		return error;
+	error = object_send(session, session->sequence_end, session->sequence_end->capacity,
+	                    MMAL_BUFFER_HEADER_FLAG_FRAME_START | MMAL_BUFFER_HEADER_FLAG_FRAME_END | MMAL_BUFFER_HEADER_FLAG_EOS,
+	                    MMAL_TIME_UNKNOWN);
+	if (error != 0)
+		session_fail(session, error, "end mark");
+	return error;
+}
+
+/**
  * decoder_send_packet() - Send a packet of the stream.
  * @session: a decoder session, started
  * @object:  the packet's object, in the client's hands
@@ -738,7 +787,9 @@ static LONG decoder_check_input(struct vc_session *session, const UBYTE *data, u
  * MJPEG goes one whole picture per packet.  The end mark of a stream that
  * never carried a byte ends it here: nothing went in, so nothing can come
  * out, and the decoder was seen never to answer that mark.  The mark still
- * goes to the VPU, to come back as any packet does.
+ * goes to the VPU, to come back as any packet does.  Any other end mark of an
+ * H.264 stream goes with the end-of-sequence unit (decoder_end_send()); while
+ * that is still out with an end mark just before, the mark goes as it is.
  *
  * Return: 0 or the error: VCERR_STREAM for an MJPEG picture too large, which stays the client's.
  */
@@ -754,10 +805,15 @@ static LONG decoder_send_packet(struct vc_session *session, struct vc_object *ob
 			return VCERR_STREAM;
 		flags |= MMAL_BUFFER_HEADER_FLAG_FRAME_START | MMAL_BUFFER_HEADER_FLAG_FRAME_END;
 	}
-	error = object_send(session, object, packet->Length, flags, packet->Pts);
-	if (error != 0 || !(packet->Flags & VCPF_EndOfStream))
+	BOOL end = (packet->Flags & VCPF_EndOfStream) != 0;
+	BOOL empty = !session->have_stream && session->blind_bytes == 0;
+	if (end && !empty && session->sequence_end != NULL && session->sequence_end->buffer.state < BUF_VPU)
+		error = decoder_end_send(session, object, packet, flags);
+	else
+		error = object_send(session, object, packet->Length, flags, packet->Pts);
+	if (error != 0 || !end)
 		return error;
-	if (!session->have_stream && session->blind_bytes == 0)
+	if (empty)
 		events_push(session, VCEV_EndOfStream, 0); /* an empty stream; end_sent stays clear, so a late answer is ignored */
 	else
 		session->end_sent = TRUE;
@@ -816,7 +872,7 @@ static LONG decoder_set_attrs(struct vc_session *session, const struct VCSession
 }
 
 /**
- * decoder_close() - What the decoder holds besides its sets: the token and the codec configuration.
+ * decoder_close() - What the decoder holds besides its sets: the token, the codec configuration, the end-of-sequence unit.
  * @session: a decoder session, its components closed
  */
 static void decoder_close(struct vc_session *session)
@@ -825,6 +881,9 @@ static void decoder_close(struct vc_session *session)
 	if (session->config != NULL)
 		object_free(session, session->config);
 	session->config = NULL;
+	if (session->sequence_end != NULL)
+		object_free(session, session->sequence_end);
+	session->sequence_end = NULL;
 }
 
 const struct session_ops decoder_ops = {

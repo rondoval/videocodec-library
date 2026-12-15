@@ -186,6 +186,36 @@ static const char *format_list(ULONG formats, char *out, ULONG room)
 }
 
 /**
+ * codec_row_print() - One row of the codec table as kv lines (codec.N.*).
+ * @n:  the row's number
+ * @ci: the row
+ */
+static void codec_row_print(ULONG n, const struct VCCodecInfo *ci)
+{
+	char tag[TAG_NAME_SIZE];
+	char list[256]; /* every format's name: about 150 characters */
+	kv_str(kv_at("codec", n, "name"), codec_name(ci->Codec));
+	kv_str(kv_at("codec", n, "kind"), kind_name(ci->Kind));
+	kv_str(kv_at("codec", n, "backend"), (const char *)ci->Backend);
+	kv_unum(kv_at("codec", n, "max_width"), ci->MaxWidth);
+	kv_unum(kv_at("codec", n, "max_height"), ci->MaxHeight);
+	kv_unum(kv_at("codec", n, "level"), ci->MaxLevel);
+	if (VC_HAS_FIELD(ci->Size, struct VCCodecInfo, BitDepth))
+		kv_unum(kv_at("codec", n, "bit_depth"), ci->BitDepth);
+	if (ci->OutputFormats != 0)
+		kv_str(kv_at("codec", n, "output_formats"), format_list(ci->OutputFormats, list, sizeof(list)));
+	if (VC_HAS_FIELD(ci->Size, struct VCCodecInfo, ChainOutputFormats) && ci->ChainOutputFormats != 0)
+		kv_str(kv_at("codec", n, "chain_output_formats"), format_list(ci->ChainOutputFormats, list, sizeof(list)));
+	if (VC_HAS_FIELD(ci->Size, struct VCCodecInfo, InputFormats) && ci->InputFormats != 0)
+		kv_str(kv_at("codec", n, "input_formats"), format_list(ci->InputFormats, list, sizeof(list)));
+	kv_bool(kv_at("codec", n, "session"), (ci->Flags & VCCF_Session) != 0);
+	kv_bool(kv_at("codec", n, "image"), (ci->Flags & VCCF_Image) != 0);
+	kv_num(kv_at("codec", n, "priority"), ci->Priority);
+	if (VC_HAS_FIELD(ci->Size, struct VCCodecInfo, Tag) && ci->Tag != 0)
+		kv_str(kv_at("codec", n, "tag"), tag_name(ci->Tag, tag));
+}
+
+/**
  * do_codecs() - CODECS: every row of the codec table; with OF, the codec of each FourCC given.
  * @t:    the tool
  * @args: OF, FourCCs (VC_CodecOfTag()), each printed as of.N.tag and of.N.codec
@@ -195,7 +225,6 @@ static const char *format_list(ULONG formats, char *out, ULONG room)
 int do_codecs(struct tool *t, LONG *args)
 {
 	(void)t;
-	char tag[TAG_NAME_SIZE];
 	ULONG n = 0;
 	for (;; n++)
 	{
@@ -203,24 +232,7 @@ int do_codecs(struct tool *t, LONG *args)
 		ci.Size = sizeof(ci);
 		if (VC_QueryCodec(n, &ci) != 0)
 			break;
-		char list[256]; /* every format's name: about 150 characters */
-		kv_str(kv_at("codec", n, "name"), codec_name(ci.Codec));
-		kv_str(kv_at("codec", n, "kind"), kind_name(ci.Kind));
-		kv_str(kv_at("codec", n, "backend"), (const char *)ci.Backend);
-		kv_unum(kv_at("codec", n, "max_width"), ci.MaxWidth);
-		kv_unum(kv_at("codec", n, "max_height"), ci.MaxHeight);
-		kv_unum(kv_at("codec", n, "level"), ci.MaxLevel);
-		if (ci.OutputFormats != 0)
-			kv_str(kv_at("codec", n, "output_formats"), format_list(ci.OutputFormats, list, sizeof(list)));
-		if (VC_HAS_FIELD(ci.Size, struct VCCodecInfo, ChainOutputFormats) && ci.ChainOutputFormats != 0)
-			kv_str(kv_at("codec", n, "chain_output_formats"), format_list(ci.ChainOutputFormats, list, sizeof(list)));
-		if (VC_HAS_FIELD(ci.Size, struct VCCodecInfo, InputFormats) && ci.InputFormats != 0)
-			kv_str(kv_at("codec", n, "input_formats"), format_list(ci.InputFormats, list, sizeof(list)));
-		kv_bool(kv_at("codec", n, "session"), (ci.Flags & VCCF_Session) != 0);
-		kv_bool(kv_at("codec", n, "image"), (ci.Flags & VCCF_Image) != 0);
-		kv_num(kv_at("codec", n, "priority"), ci.Priority);
-		if (VC_HAS_FIELD(ci.Size, struct VCCodecInfo, Tag) && ci.Tag != 0)
-			kv_str(kv_at("codec", n, "tag"), tag_name(ci.Tag, tag));
+		codec_row_print(n, &ci);
 	}
 	kv_unum("codecs", n);
 	const char *const *of = (const char *const *)args[0];

@@ -74,10 +74,11 @@
  * step will add fields at the end of a structure or functions at the end of
  * the table, so either side reads a newer peer as far as its own sizeof and
  * an older one as far as the peer's Size.  1.0 is the first; 1.1 added
- * VCB_OutputFrame() and VCSessionParams.CodecTag, 1.2 VCSessionParams.Skip.
+ * VCB_OutputFrame() and VCSessionParams.CodecTag, 1.2 VCSessionParams.Skip,
+ * 1.3 VCCodecInfo.BitDepth.
  */
 #define VCB_ABI_VERSION_MAJOR 1
-#define VCB_ABI_VERSION_MINOR 2
+#define VCB_ABI_VERSION_MINOR 3
 #define VCB_ABI_VERSION ((VCB_ABI_VERSION_MAJOR << 16) | VCB_ABI_VERSION_MINOR)
 #define VCB_ABI_MAJOR(v) ((v) >> 16)
 #define VCB_ABI_MINOR(v) ((v) & 0xffffu)

@@ -234,30 +234,33 @@ BOOL set_at_client(const struct vc_set *set)
 }
 
 /**
- * set_attach() - Attach a set's objects to a port, one buffer each, and one more of the backend's.
+ * set_attach() - Attach a set's objects to a port, one buffer each, and more of the backend's.
  * @session: the session
  * @set:     the set, @set->size its buffer size
- * @extra:   an object of the backend's to attach after the set's (a decoder's codec configuration), or NULL
+ * @extras:  objects of the backend's to attach after the set's (a decoder's own input), NULL entries skipped
+ * @extra_count: how many, at most SESSION_EXTRA_MAX
  * @port:    the port, disabled, none attached
  *
- * The port's buffer size is the set's, or @extra's if that is larger.  The
- * set is fixed from here: no import any more.
+ * The port's buffer size is the set's, or the largest extra's if that is
+ * larger.  The set is fixed from here: no import any more.
  *
  * Return: 0, VCERR_BADSTATE for an empty set, or the attach's error.
  */
-LONG set_attach(struct vc_session *session, struct vc_set *set, struct vc_object *extra, struct mmal_port *port)
+LONG set_attach(struct vc_session *session, struct vc_set *set, struct vc_object *const *extras, u32 extra_count, struct mmal_port *port)
 {
-	struct mmal_buffer *buffers[SESSION_SET_MAX + 1];
+	struct mmal_buffer *buffers[SESSION_SET_MAX + SESSION_EXTRA_MAX];
 
 	if (set->count == 0)
 		return VCERR_BADSTATE;
 	u32 count = 0, size = set->size;
 	for (u32 i = 0; i < set->count; i++)
 		buffers[count++] = &set->objects[i]->buffer;
-	if (extra != NULL)
+	for (u32 i = 0; i < extra_count; i++)
 	{
-		buffers[count++] = &extra->buffer;
-		size = umax(size, extra->capacity);
+		if (extras[i] == NULL)
+			continue;
+		buffers[count++] = &extras[i]->buffer;
+		size = umax(size, extras[i]->capacity);
 	}
 	LONG error = mmal_port_attach(session->base, port, buffers, count, size);
 	if (error != 0)
@@ -319,7 +322,7 @@ LONG set_attach_checked(struct vc_session *session, struct vc_set *set, struct m
 	set_size_from_imports(set);
 	LONG error = set_check_minimum(set, port, what);
 	if (error == 0)
-		error = set_attach(session, set, NULL, port);
+		error = set_attach(session, set, NULL, 0, port);
 	return error;
 }
 

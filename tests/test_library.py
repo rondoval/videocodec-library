@@ -32,6 +32,8 @@ def test_codec_table(device):
     assert by_name[("H264", "encoder")]["session"] == "yes"
     assert int(by_name[("H264", "decoder")]["level"]) == 42, "the H.264 decoder's level is not 4.2"
     assert int(by_name[("H264", "encoder")]["level"]) == 40, "the H.264 encoder's level is not 4.0"
+    for row in rows:    # videocore.codec does not say its depth: the library answers 8 bits for it
+        assert row.get("bit_depth") == "8", f"{row['name']} {row['kind']}: {row.get('bit_depth')} bits"
     for name in ("JPEG", "PNG", "GIF", "BMP", "TGA", "PPM"):
         row = by_name[(name, "decoder")]
         assert row["image"] == "yes", f"{name} decoder: no image calls"

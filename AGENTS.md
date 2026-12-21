@@ -168,6 +168,14 @@ What a change must not break, per binary. The reasons are in
   pointer and allocates nothing.
 - Read pixels from another class's object with a direct method call, never
   `DoDTMethodA()`: that overwrites the message's pixel pointer.
+- The recognition function reads no environment variable: `GetVar()` costs
+  about 1 ms, and the function runs for every binary file the library
+  classifies.
+- To try a class build without replacing the one in `SYS:`: `Assign LIBS: RAM:x
+  ADD` with the class in `RAM:x/datatypes/`, and `AddDataTypes` its descriptor
+  from `RAM:`. `Avail FLUSH` first, or a class already in memory is the one
+  used. A descriptor added stays until the reboot (`AddDataTypes LIST` shows
+  them).
 
 ## Where things are
 

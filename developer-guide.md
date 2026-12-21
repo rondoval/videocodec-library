@@ -577,6 +577,22 @@ ffmpeg; `test_vcgrab.py` borrows that reader from the submodule. mkvalidator
 reports `Missing element 'SeekID'` on every file without CRC-32 elements,
 ffmpeg's own included: its parser's fault, CRC-32 being optional.
 
+Kept on purpose; each change was weighed and refused:
+
+* `p96LockBitMap()` around every picture: the autodoc gives the bitmap's
+  address only inside the lock.
+* The `FreeVec()` and `CloseLibrary()` guards, as in the sibling tools.
+* The file opens before the take, not at the first write: a bad path fails
+  at once with return code 10, not 20 partway in.
+* Packets are written as they come, not gathered into whole 128 KiB chunks:
+  that would save 0.3 % of the writes and lose a cut-short take's pictures.
+* Each slice NAL unit ends at its own size, never at the packet's end:
+  pictures of several slices would be corrupted without a word.
+
+The muxer does not copy libvpx 1.3.0's `Ebml_WriteLen()`, which writes a
+size of 127 to 254 in one byte and loses its top bit; mkv-writer's tests
+write cues across those widths.
+
 ---
 
 ## 7. Troubleshooting

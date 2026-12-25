@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
- * debugport.c - lines to Emu68's debug log: every byte written to the
- * PiStorm debug address comes out on the serial log.
+ * debugport.c - lines to Emu68's debug log: every byte written to Emu68's
+ * debug port comes out on the serial log.
  */
 #ifdef __INTELLISENSE__
 #include <clib/exec_protos.h>
@@ -11,29 +11,18 @@
 
 #include <exec/types.h>
 
-#include "debugport.h"
+#include <devtree.h>
 
-#define DEBUG_PORT 0xdeadbeefUL
+#include "debugport.h"
 
 /**
  * putch() - RawDoFmt()'s character sink: one byte to the debug port.
  * @c:    the character
- * @data: unused
+ * @port: the debug port
  */
-static void putch(char c asm("d0"), APTR data asm("a3"))
+static void putch(char c asm("d0"), APTR port asm("a3"))
 {
-	(void)data;
-	*(volatile UBYTE *)DEBUG_PORT = (UBYTE)c;
-}
-
-/**
- * debugport_puts() - A string to the debug log, as it is.
- * @s: the string
- */
-void debugport_puts(const char *s)
-{
-	while (*s != 0)
-		*(volatile UBYTE *)DEBUG_PORT = (UBYTE)*s++;
+	*(volatile UBYTE *)port = (UBYTE)c;
 }
 
 /**
@@ -43,7 +32,7 @@ void debugport_puts(const char *s)
  */
 void debugport_vprintf(const char *fmt, va_list ap)
 {
-	RawDoFmt((CONST_STRPTR)fmt, (APTR)ap, (void (*)())putch, NULL);
+	RawDoFmt((CONST_STRPTR)fmt, (APTR)ap, (void (*)())putch, DT_GetDebugPort(OpenResource((CONST_STRPTR) "devicetree.resource")));
 }
 
 /**

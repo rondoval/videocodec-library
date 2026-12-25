@@ -234,13 +234,13 @@ int do_image(struct tool *t, LONG *args)
 	if (place_tag != TAG_IGNORE)
 		memset(f.Data, PLACE_FILL, size); /* what is left of it beside the picture shows what the decode wrote */
 	LONG err = 0;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&t->waiter.clock);
 	ULONG timeout_ms = arg_num(args, IMG_TIMEOUT, 0); /* 0: the backend's own */
 	kv_unum("image.timeout_ms", timeout_ms);
 	LONG r = VC_DecodeImageTags(codec != VCC_None ? VCA_Codec : TAG_IGNORE, codec, VCA_Data, (ULONG)data, VCA_Length, len, VCA_Dest,
 	                            (ULONG)f.Data, VCA_OutputFormat, fmt, VCA_OutputWidth, ow, VCA_OutputHeight, oh, VCA_OutputPitch, f.Pitch[0],
 	                            VCA_Timeout, timeout_ms, place_tag, (ULONG)&place, BACKEND_TAG(t), VCA_ErrorPtr, (ULONG)&err, TAG_DONE);
-	u32 took = get_time() - t0;
+	u32 took = get_time(&t->waiter.clock) - t0;
 	kv_num("image.rc", r);
 	kv_unum("image.us", took);
 	if (r != 0)
@@ -313,11 +313,11 @@ int do_tojpeg(struct tool *t, LONG *args)
 		goto out;
 	}
 	LONG err = 0;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&t->waiter.clock);
 	LONG r = VC_EncodeImageTags(VCA_Data, (ULONG)f.Data, VCA_Width, w, VCA_Height, h, VCA_InputFormat, fmt, VCA_InputPitch, f.Pitch[0],
 	                            VCA_Dest, (ULONG)dest, VCA_DestSize, dsize, VCA_Quality, quality, BACKEND_TAG(t), VCA_ErrorPtr, (ULONG)&err,
 	                            TAG_DONE);
-	u32 took = get_time() - t0;
+	u32 took = get_time(&t->waiter.clock) - t0;
 	kv_num("encode_image.rc", r);
 	kv_unum("encode_image.us", took);
 	if (r <= 0)
@@ -456,13 +456,13 @@ static int convert_session(struct tool *t, const struct VCFrame *in, ULONG size,
 		CopyMem(in->Data, copies[i].Data, size);
 	}
 	LONG err = 0;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&t->waiter.clock);
 	r.s = VC_OpenSessionTags(VCA_Codec, VCC_Raw, VCA_Kind, VCK_Converter, VCA_Width, w, VCA_Height, h, VCA_InputFormat, in->Format,
 	                         VCA_InputPitch, in->Pitch[0], VCA_OutputFormat, ofmt, VCA_OutputWidth, ow,
 	                         VCA_OutputHeight, oh, VCA_SigTask, (ULONG)t->waiter.task, VCA_SigMask, waiter_sigmask(&t->waiter),
 	                         BACKEND_TAG(t), COLOR_SPACE_TAG(t), VCA_ErrorPtr, (ULONG)&err, TAG_DONE);
 	kv_str("convert.session", r.s != NULL ? "open" : "refused");
-	kv_unum("convert.open_us", get_time() - t0);
+	kv_unum("convert.open_us", get_time(&t->waiter.clock) - t0);
 	if (r.s == NULL)
 	{
 		kv_num("error", err);
@@ -480,10 +480,10 @@ static int convert_session(struct tool *t, const struct VCFrame *in, ULONG size,
 			break;
 		}
 	}
-	t0 = get_time();
+	t0 = get_time(&t->waiter.clock);
 	if (!r.failed)
 		convert_loop(&r);
-	u32 took = get_time() - t0;
+	u32 took = get_time(&t->waiter.clock) - t0;
 	kv_unum("convert.pictures", r.pictures);
 	kv_unum("convert.us", took);
 	kv_unum("convert.per_picture_us", r.pictures != 0 ? took / r.pictures : 0);
@@ -583,13 +583,13 @@ int do_convert(struct tool *t, LONG *args)
 	}
 	kv_unum("convert.out.pitch", out.Pitch[0]);
 	LONG err = 0;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&t->waiter.clock);
 	struct VCRect source;
 	Tag source_tag = rect_tag(arg_str(args, CNV_SOURCE), "convert.source", VCA_SourceRect, &source);
 	LONG r = VC_ConvertImageTags(VCA_Data, (ULONG)in.Data, VCA_Width, w, VCA_Height, h, VCA_InputFormat, fmt, VCA_InputPitch, in.Pitch[0],
 	                             source_tag, (ULONG)&source, VCA_Dest, (ULONG)out.Data, VCA_OutputFormat, ofmt, VCA_OutputWidth, ow,
 	                             VCA_OutputHeight, oh, VCA_OutputPitch, out.Pitch[0], BACKEND_TAG(t), VCA_ErrorPtr, (ULONG)&err, TAG_DONE);
-	u32 took = get_time() - t0;
+	u32 took = get_time(&t->waiter.clock) - t0;
 	kv_num("convert.rc", r);
 	kv_unum("convert.us", took);
 	if (r != 0)

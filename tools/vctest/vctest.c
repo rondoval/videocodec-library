@@ -231,7 +231,7 @@ int main(void)
 	t.waiter.sig = -1;
 	if (!waiter_open(&t.waiter))
 	{
-		kv_str("fail", "no signal or timer");
+		kv_str("fail", "no signal, timer or clock");
 		goto out_run;
 	}
 	rc = cmd->run(&t, args);

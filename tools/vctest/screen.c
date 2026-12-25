@@ -148,12 +148,12 @@ static void screen_run(struct tool *t, struct Screen *screen, ULONG height, ULON
 	struct RastPort *rp = &screen->RastPort;
 	ULONG width = (ULONG)screen->Width;
 	ULONG top = bar_h + 8u, x = 0, band = 0, seed = 0x2545F491u;
-	u32 start = get_time();
+	u32 start = get_time(&t->waiter.clock);
 	ULONG steps = 0;
 	BOOL behind = FALSE, returned = FALSE;
 	for (;;)
 	{
-		ULONG elapsed = (get_time() - start) / 1000000u;
+		ULONG elapsed = (get_time(&t->waiter.clock) - start) / 1000000u;
 		if (seconds != 0 && elapsed >= seconds)
 			break;
 		if (back != 0 && !behind && elapsed >= back)
@@ -195,8 +195,8 @@ static void screen_run(struct tool *t, struct Screen *screen, ULONG height, ULON
  */
 static void plain_wait(struct tool *t, ULONG seconds)
 {
-	u32 start = get_time();
-	while (seconds == 0 || (get_time() - start) / 1000000u < seconds)
+	u32 start = get_time(&t->waiter.clock);
+	while (seconds == 0 || (get_time(&t->waiter.clock) - start) / 1000000u < seconds)
 		if (waiter_wait(&t->waiter, 0, STEP_MS) & SIGBREAKF_CTRL_C)
 			break;
 }

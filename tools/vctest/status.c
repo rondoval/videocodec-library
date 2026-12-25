@@ -13,7 +13,6 @@
 #include <proto/videocodec.h>
 #endif
 
-#include <devices/vchiq.h>
 #include <dos/dos.h>
 #include <exec/errors.h>
 #include <string.h>
@@ -31,14 +30,6 @@ const char codecs_template[] = "OF/M";
 /* vi_Bringup's values, by number */
 static const char *const bringups[] = {"fresh", "resumed", "repaired", "reinit"};
 
-/* What the device said: its version, and its answer to NSCMD_VQ_GETINFO */
-struct device_info
-{
-	UWORD version;
-	UWORD revision;
-	struct VchiqInfo info;
-};
-
 /**
  * device_info_get() - vchiq.device's version and NSCMD_VQ_GETINFO, on a request that opens no service.
  * @out:   filled in
@@ -46,7 +37,7 @@ struct device_info
  *
  * Return: 0, RETURN_ERROR when the device did not open, RETURN_FAIL when it did not answer.
  */
-static int device_info_get(struct device_info *out, LONG *error)
+int device_info_get(struct device_info *out, LONG *error)
 {
 	memset(out, 0, sizeof(*out));
 	*error = 0;
@@ -85,7 +76,6 @@ static int device_info_get(struct device_info *out, LONG *error)
  */
 int do_status(struct tool *t, LONG *args)
 {
-	(void)t;
 	(void)args;
 	struct device_info device;
 	LONG error;
@@ -108,7 +98,7 @@ int do_status(struct tool *t, LONG *args)
 	kv_unum("vchiq.session", info.vi_Sessions);
 	kv_unum("vchiq.version", info.vi_VersionCommon);
 	kv_hex("vchiq.flags", info.vi_Flags);
-	kv_unum("timer.now", get_time());
+	kv_unum("timer.now", get_time(&t->waiter.clock));
 	kv_unum("vchiq.services", info.vi_Services);
 	kv_unum("vchiq.rx_pos", info.vi_RxPos);
 	kv_unum("vchiq.tx_pos", info.vi_TxPos);

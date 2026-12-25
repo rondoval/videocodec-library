@@ -187,9 +187,9 @@ struct play
 static BOOL wait_any(struct play *p, ULONG timeout_ms, BOOL *timed_out)
 {
 	ULONG extra = p->window != NULL ? 1UL << p->window->UserPort->mp_SigBit : 0;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&p->waiter.clock);
 	ULONG seen = waiter_wait(&p->waiter, extra, timeout_ms);
-	p->t_wait += get_time() - t0;
+	p->t_wait += get_time(&p->waiter.clock) - t0;
 	*timed_out = seen == 0;
 	return (seen & SIGBREAKF_CTRL_C) == 0;
 }
@@ -209,7 +209,7 @@ static void fill_input(struct play *p, struct VCPacket *pk)
 {
 	if (p->eof_sent || p->failed)
 		return;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&p->waiter.clock);
 	LONG n = Read(p->file, pk->Data, (LONG)pk->Capacity);
 	if (n == 0 && p->loop && p->in_bytes != 0)
 	{
@@ -224,7 +224,7 @@ static void fill_input(struct play *p, struct VCPacket *pk)
 			n = Read(p->file, pk->Data, (LONG)pk->Capacity);
 		}
 	}
-	p->t_read += get_time() - t0;
+	p->t_read += get_time(&p->waiter.clock) - t0;
 	if (n < 0)
 	{
 		PrintFault(IoErr(), (CONST_STRPTR) "read");
@@ -435,10 +435,10 @@ static ULONG workbench_depth(void)
  */
 static void show_part(struct play *p, LONG k)
 {
-	u32 t0 = get_time();
+	u32 t0 = get_time(&p->waiter.clock);
 	p->screen->ViewPort.RasInfo->RyOffset = (WORD)((ULONG)k * p->screen_h);
 	ScrollVPort(&p->screen->ViewPort);
-	u32 t1 = get_time();
+	u32 t1 = get_time(&p->waiter.clock);
 	p->t_flip += t1 - t0;
 	p->flip_done_at = t1;
 }
@@ -782,9 +782,9 @@ static void window_draw(struct play *p, LONG k)
  */
 static void window_present(struct play *p, LONG k)
 {
-	u32 t0 = get_time();
+	u32 t0 = get_time(&p->waiter.clock);
 	window_draw(p, k);
-	p->t_copy += get_time() - t0;
+	p->t_copy += get_time(&p->waiter.clock) - t0;
 	p->copies++;
 	LONG old = p->shown;
 	p->shown = k;
@@ -1187,7 +1187,7 @@ static int play(struct play *p, ULONG depth, ULONG want_w, ULONG want_h)
 		return RETURN_FAIL;
 	}
 
-	p->t_start = get_time();
+	p->t_start = get_time(&p->waiter.clock);
 	p->next_due = p->t_start;
 	u32 t_idle = p->t_start;
 	ULONG last_count = 0;
@@ -1224,7 +1224,7 @@ static int play(struct play *p, ULONG depth, ULONG want_w, ULONG want_h)
 					}
 					else
 					{
-						p->t_start = get_time();
+						p->t_start = get_time(&p->waiter.clock);
 						t_idle = p->t_start;
 					}
 				}
@@ -1241,7 +1241,7 @@ static int play(struct play *p, ULONG depth, ULONG want_w, ULONG want_h)
 				break;
 			}
 		}
-		u32 now = get_time();
+		u32 now = get_time(&p->waiter.clock);
 		if (p->display_ready)
 		{
 			flip_settle(p);
@@ -1309,7 +1309,7 @@ static int play(struct play *p, ULONG depth, ULONG want_w, ULONG want_h)
 			break;
 		}
 	}
-	u32 total = get_time() - p->t_start;
+	u32 total = get_time(&p->waiter.clock) - p->t_start;
 	flipper_stop(p);
 	if (!p->display_ready)
 	{
@@ -1414,7 +1414,7 @@ int main(void)
 
 	if (!waiter_open(&p.waiter))
 	{
-		kv_str("fail", "no signal or timer");
+		kv_str("fail", "no signal, timer or clock");
 		goto out;
 	}
 	p.verbose = args[ARG_VERBOSE] != 0;
@@ -1435,9 +1435,9 @@ int main(void)
 		goto out;
 	}
 
-	u32 run_start = get_time();
+	u32 run_start = get_time(&p.waiter.clock);
 	rc = play(&p, arg_num(args, ARG_DEPTH, 0), arg_num(args, ARG_WIDTH, 0), arg_num(args, ARG_HEIGHT, 0));
-	kv_unum("play.total_us", get_time() - run_start);
+	kv_unum("play.total_us", get_time(&p.waiter.clock) - run_start);
 
 	/* teardown: the session first (its DMA into the bitmap stops), then the screen */
 	if (p.s != NULL)

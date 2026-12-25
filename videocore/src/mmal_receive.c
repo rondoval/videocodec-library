@@ -295,7 +295,7 @@ static void rx_queue(struct VideoCoreBase *base, struct mmal_buffer *buffer)
 {
 	struct ExecBase *SysBase = base->SysBase;
 #ifdef PROFILE
-	buffer->rx_at = get_time();
+	buffer->rx_at = get_time(&base->clock);
 #endif
 	buffer->state = BUF_PENDING_RX;
 	AddTail((struct List *)&base->mmal.pending_rx, (struct Node *)&buffer->node);

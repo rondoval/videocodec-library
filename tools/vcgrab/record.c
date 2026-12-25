@@ -99,7 +99,7 @@ static struct record record;
  */
 static void clock_read(struct record *r)
 {
-	u32 t = get_time();
+	u32 t = get_time(&r->waiter->clock);
 	r->now += (VCTime)(u32)(t - r->clock_last);
 	r->clock_last = t;
 }
@@ -583,7 +583,7 @@ static ULONG memory_free(void)
 
 /**
  * record_start() - Open the session and the file, ready to take ticks.
- * @waiter: the task's signal and timer
+ * @waiter: the task's signal, timer and clock
  * @src:    the screen, taken until record_finish()
  * @params: what to record, valid until record_finish()
  *
@@ -610,7 +610,7 @@ struct record *record_start(struct waiter *waiter, const struct source *src, con
 		record_release(r);
 		return NULL;
 	}
-	r->clock_last = get_time();
+	r->clock_last = get_time(&r->waiter->clock);
 	return r;
 }
 

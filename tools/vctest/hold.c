@@ -27,8 +27,6 @@ enum
 	ARG_LEAVE
 };
 
-#define REACH_END 0x40000000u /* the VPU reaches the lowest GiB */
-#define CHIP_END 0x00200000u
 #define CHUNK_MIN (1024u * 1024u)
 #define HELD_MAX 64u
 
@@ -40,16 +38,16 @@ struct held
 };
 
 /**
- * in_reach() - Whether a memory header is Fast RAM the VPU reaches.
+ * in_reach() - Whether the VPU reaches a memory header's whole block.
  *
  * @header: the memory header
+ * @vchiq:  what vchiq.device says of the reach
  *
- * Return: TRUE when it ends in the lowest GiB and above Chip RAM.
+ * Return: TRUE when it does.
  */
-static BOOL in_reach(const struct MemHeader *header)
+static BOOL in_reach(const struct MemHeader *header, const struct VchiqInfo *vchiq)
 {
-	ULONG upper = (ULONG)header->mh_Upper;
-	return upper <= REACH_END && upper > CHIP_END;
+	return (ULONG)header->mh_Lower >= vchiq->vi_ReachStart && (ULONG)header->mh_Upper <= vchiq->vi_ReachEnd;
 }
 
 /**
@@ -70,35 +68,58 @@ static struct MemChunk *chunk_largest(const struct MemHeader *header, const stru
 }
 
 /**
- * do_hold() - HOLD: take the memory, wait for Ctrl-C, give it back.
- * @t:    the tool
- * @args: hold_template's
+ * header_largest() - The memory header whose largest free chunk is the largest of all the VPU reaches.
  *
- * Return: RETURN_OK.
+ * @vchiq: what vchiq.device says of the reach
+ *
+ * Under Forbid().
+ *
+ * Return: the header, NULL when the VPU reaches no free memory.
  */
-int do_hold(struct tool *t, LONG *args)
+static struct MemHeader *header_largest(const struct VchiqInfo *vchiq)
 {
-	(void)t;
-	static struct held held[HELD_MAX];
-	ULONG leave = arg_num(args, ARG_LEAVE, 0) << 20, count = 0, taken = 0, best = 0;
 	struct MemHeader *largest = NULL;
-	const struct MemChunk *kept = NULL;
-
-	Forbid();
+	ULONG best = 0;
 	for (struct Node *node = SysBase->MemList.lh_Head; node->ln_Succ != NULL; node = node->ln_Succ)
 	{
 		struct MemHeader *header = (struct MemHeader *)node;
-		struct MemChunk *chunk = in_reach(header) ? chunk_largest(header, NULL) : NULL;
+		const struct MemChunk *chunk = in_reach(header, vchiq) ? chunk_largest(header, NULL) : NULL;
 		if (chunk != NULL && chunk->mc_Bytes > best)
 		{
 			best = chunk->mc_Bytes;
 			largest = header;
 		}
 	}
+	return largest;
+}
+
+/**
+ * do_hold() - HOLD: take the memory, wait for Ctrl-C, give it back.
+ * @t:    the tool
+ * @args: hold_template's
+ *
+ * Return: RETURN_OK; RETURN_ERROR when vchiq.device does not tell the reach.
+ */
+int do_hold(struct tool *t, LONG *args)
+{
+	(void)t;
+	static struct held held[HELD_MAX];
+	ULONG leave = arg_num(args, ARG_LEAVE, 0) << 20, count = 0, taken = 0;
+	const struct MemChunk *kept = NULL;
+	struct device_info device;
+	LONG error;
+	if (device_info_get(&device, &error) != 0 || device.info.vi_ReachEnd <= device.info.vi_ReachStart)
+	{
+		kv_str("fail", "vchiq.device does not tell what the VPU reaches");
+		return RETURN_ERROR;
+	}
+
+	Forbid();
+	const struct MemHeader *largest = header_largest(&device.info);
 	for (struct Node *node = SysBase->MemList.lh_Head; node->ln_Succ != NULL; node = node->ln_Succ)
 	{
 		struct MemHeader *header = (struct MemHeader *)node;
-		while (in_reach(header) && count < HELD_MAX)
+		while (in_reach(header, &device.info) && count < HELD_MAX)
 		{
 			const struct MemChunk *chunk = chunk_largest(header, kept);
 			if (chunk == NULL || chunk->mc_Bytes < CHUNK_MIN)

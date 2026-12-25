@@ -195,7 +195,7 @@ static LONG image_open_session(struct image_run *run, const struct VCSessionPara
 {
 	struct ExecBase *SysBase = run->base->SysBase;
 	LONG error;
-	PERF_T0(t0);
+	PERF_T0(&run->base->perf, t0);
 	ObtainSemaphore(&run->base->session_lock);
 	*session = session_open(run->base, params, TRUE, &error);
 	ReleaseSemaphore(&run->base->session_lock);
@@ -215,7 +215,7 @@ static void image_close_session(struct image_run *run, struct vc_session *sessio
 	struct ExecBase *SysBase = run->base->SysBase;
 	if (session == NULL)
 		return;
-	PERF_T0(t0);
+	PERF_T0(&run->base->perf, t0);
 	ObtainSemaphore(&run->base->session_lock);
 	session_close(session, outcome == 0);
 	ReleaseSemaphore(&run->base->session_lock);
@@ -420,7 +420,7 @@ static LONG image_wait_for(struct image_run *run, struct vc_session *session, st
  */
 static LONG image_wait(struct image_run *run, struct vc_session *session, struct image_feed *feed, struct VCItem *out)
 {
-	PERF_T0(t0);
+	PERF_T0(&run->base->perf, t0);
 	LONG result = image_wait_for(run, session, feed, out, run->timeout_ms);
 	if (result == VCERR_TIMEOUT)
 	{
@@ -607,7 +607,7 @@ LONG VCB_Image(struct VCImageParams *params asm("a0"), struct VideoCoreBase *bas
 	if (drv_timer_open(&run.timer, SysBase))
 	{
 		ObtainSemaphore(&base->image_lock);
-		PERF_T0(t0);
+		PERF_T0(&base->perf, t0);
 		error = params->Kind == VCK_Decoder ? image_decode(&run, params)
 		        : params->Kind == VCK_Encoder ? image_encode(&run, params)
 		                                      : image_convert(&run, &params->Source, &params->Dest, params->KeepAspect);

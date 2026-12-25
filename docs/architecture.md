@@ -427,8 +427,8 @@ flowchart TD
 * **Worth it.** A camera's frames in packets of that size: four of those in
   `gpu_mem` cost more than the imports' round trip. Smaller packets and an
   encoder's output are left to bulk.
-* **A buffer qualifies** inside the memory the VPU addresses (the lowest GiB on a
-  Pi 4), in Pi RAM or the VRAM, not Chip RAM. When the VPU writes it, it must
+* **A buffer qualifies** inside the memory the VPU addresses (`vchiq.device` tells
+  its bounds, `vi_ReachStart` and `vi_ReachEnd`: the lowest GiB on a Pi 4), in Pi RAM or the VRAM, not Chip RAM. When the VPU writes it, it must
   also sit on whole 64-byte cache lines, since the invalidate afterwards drops
   whole lines, unless it is in the VRAM. The image calls' memory budget asks the
   same rule. The backend's own DMA pool is in that range, so its frames always

@@ -237,7 +237,10 @@ static int recording(const struct settings *s, const char *screen)
 	struct waiter waiter;
 	memset(&waiter, 0, sizeof(waiter));
 	if (!waiter_open(&waiter))
+	{
+		grab_say("no signal, timer or clock");
 		return RETURN_ERROR;
+	}
 	struct record_params p;
 	settings_params(s, &p, s->to);
 	int rc = RETURN_ERROR;

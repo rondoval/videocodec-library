@@ -2,6 +2,9 @@
 """The code gates on the component's C (emu68test/gates.py) and traceability (trace_items.py), on every
 host run. All of the C here is the component's own, the test rigs and the examples included; the
 mkv-writer submodule is another repository's."""
+import subprocess
+import sys
+
 import pytest
 from emu68test import trace
 from emu68test.gates import Gates
@@ -19,6 +22,8 @@ SOURCES = sorted(path for folder in FOLDERS for path in (items.COMPONENT_DIR / f
                  if SUBMODULE not in path.parts)
 GATES = Gates(items.COMPONENT_DIR, SOURCES, items.TESTS / "complexity-allow.txt", INHERITED,
               COMPLEXITY_LIMIT, COMPLEXITY_ALLOWED)
+# emu68-common's, in the Kinora this checkout lies two levels down in
+ADDRESS_CHECK = items.COMPONENT_DIR.parents[1] / "external" / "emu68-common" / "scripts" / "address-literal-check.py"
 
 
 def test_every_function_has_its_kernel_doc():
@@ -27,6 +32,12 @@ def test_every_function_has_its_kernel_doc():
 
 def test_every_function_stays_within_its_complexity_limit_and_the_allow_list_only_goes_down():
     assert GATES.complexity_findings() == []
+
+
+def test_no_source_holds_a_peripheral_s_address():
+    """An address comes from the device tree; address-literals.txt lists the numbers that are none."""
+    done = subprocess.run([sys.executable, "-I", str(ADDRESS_CHECK), str(items.COMPONENT_DIR)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_every_item_has_a_test_or_is_a_known_gap_and_traceability_md_says_which():

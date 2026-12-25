@@ -532,7 +532,7 @@ static void handle_frame(struct decode *d, const struct VCFrame *f)
 	const UBYTE *data = f->Data;
 	struct md5 m;
 	md5_init(&m);
-	u32 t0 = get_time();
+	u32 t0 = get_time(&d->t->waiter.clock);
 	if (d->outfmt == VCF_NV12_COL128)
 	{
 		/* the column frame: the visible window hashed column by column, luma lines then chroma lines, as the
@@ -566,7 +566,7 @@ static void handle_frame(struct decode *d, const struct VCFrame *f)
 	}
 	if (d->hash)
 		md5_final(&m, d->digest);
-	d->t_hash += get_time() - t0;
+	d->t_hash += get_time(&d->t->waiter.clock) - t0;
 	if (d->hash && d->hashes)
 	{
 		char a[33];
@@ -1058,9 +1058,9 @@ static void decode_loop(struct decode *d)
 		}
 		if (d->failed || d->eos_seen || d->frames >= d->max_frames)
 			return;
-		u32 w0 = get_time();
+		u32 w0 = get_time(&d->t->waiter.clock);
 		ULONG seen = waiter_wait(&d->t->waiter, 0, IDLE_MS);
-		d->t_wait += get_time() - w0;
+		d->t_wait += get_time(&d->t->waiter.clock) - w0;
 		if ((seen & waiter_sigmask(&d->t->waiter)) == 0)
 		{
 			kv_bool("decode.idle", seen == 0);
@@ -1384,12 +1384,12 @@ int do_decode(struct tool *t, LONG *args)
 		rc = RETURN_FAIL;
 		goto out_files;
 	}
-	u32 t_start = get_time();
+	u32 t_start = get_time(&t->waiter.clock);
 	decode_import(&d);
 	decode_loop(&d);
 	decode_again(&d);
 	keep_release(&d);
-	rc = decode_summary(&d, get_time() - t_start);
+	rc = decode_summary(&d, get_time(&t->waiter.clock) - t_start);
 	decode_backends();
 	VC_CloseSession(d.s);
 	d.s = NULL;

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
- * waiter.c - what a tool waits with: its task, a signal and a timer.  Hosted
- * (libnix): SysBase is libnix's.
+ * waiter.c - what a tool waits with: its task, a signal, a timer and the
+ * clock.  Hosted (libnix): SysBase is libnix's.
  */
 #ifdef __INTELLISENSE__
 #include <clib/exec_protos.h>
@@ -11,19 +11,22 @@
 
 #include <dos/dos.h>
 
+#include <devtree.h>
+
 #include "waiter.h"
 
 /**
- * waiter_open() - Take the task, a signal and a MICROHZ timer.
+ * waiter_open() - Take the task, a signal and a MICROHZ timer, and find the clock.
  * @w: the waiter, zeroed
  *
- * Return: TRUE when all three are there; FALSE with nothing held.
+ * Return: TRUE when all four are there; FALSE with nothing held.
  */
 BOOL waiter_open(struct waiter *w)
 {
 	w->task = FindTask(NULL);
 	w->sig = AllocSignal(-1);
-	if (w->sig != -1 && drv_timer_open(&w->timer, SysBase))
+	APTR tree = OpenResource((CONST_STRPTR) "devicetree.resource");
+	if (tree != NULL && DT_GetClock(tree, &w->clock) && w->sig != -1 && drv_timer_open(&w->timer, SysBase))
 		return TRUE;
 	waiter_close(w);
 	return FALSE;

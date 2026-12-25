@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14.0)
-project(videocodec-library VERSION 0.8)
+project(videocodec-library VERSION 0.9)
 # The one version of the repository: every binary takes it (project(... VERSION
 # ${CMAKE_PROJECT_VERSION}) in its directory, the tools directly), the sources have no
 # number of their own and the SFDs carry none.  Bump it here only.
@@ -27,7 +27,7 @@ endif()
 # headers, dma_mem, the test harness).  vchiq.device's public header (devices/vchiq.h),
 # the Picasso96 API headers of the players and the datatypes headers come with the
 # toolchain image (amiga-build-container).
-find_package(Emu68Common 2.4 CONFIG REQUIRED) # 2.4: the test harness (Emu68Common::kv, emu68test); 2.3: prefs_open(), strfit(); 2.1: the dma-ranges/symbol/carve-out devtree helpers
+find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: DT_GetClock(), DT_GetDebugPort(); 2.4: the test harness (Emu68Common::kv, emu68test); 2.3: prefs_open(), strfit(); 2.1: the dma-ranges/symbol/carve-out devtree helpers
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/install" CACHE PATH "Install path" FORCE)

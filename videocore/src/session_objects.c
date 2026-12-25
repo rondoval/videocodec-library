@@ -129,7 +129,7 @@ LONG object_send(struct vc_session *session, struct vc_object *object, u32 lengt
 		object->flushes = session->flushes;
 	}
 #ifdef PROFILE
-	object->stamp = get_time();
+	object->stamp = get_time(&session->base->clock);
 #endif
 	return error;
 }

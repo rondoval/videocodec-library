@@ -12,6 +12,7 @@
 #include <exec/memory.h>
 #include <exec/resident.h>
 
+#include <devtree.h>
 #include <minlist.h>
 
 #include <videocore_private.h>
@@ -53,6 +54,17 @@ const struct Resident videocoreResident __attribute__((used, section(".text.modh
 };
 
 /**
+ * base_free() - Give the library base's memory back.
+ * @base: the library base, off Exec's list or never on it
+ */
+static void base_free(struct VideoCoreBase *base)
+{
+	struct ExecBase *SysBase = base->SysBase;
+	ULONG size = (ULONG)base->lib.lib_NegSize + base->lib.lib_PosSize;
+	FreeMem((APTR)((ULONG)base - base->lib.lib_NegSize), size);
+}
+
+/**
  * LibExpunge() - Remove the library once nothing uses it.
  * @base: the library base (A6)
  *
@@ -82,18 +94,19 @@ static ULONG LibExpunge(struct VideoCoreBase *base asm("a6"))
 	Remove((struct Node *)base);
 	Permit();
 
-	ULONG size = (ULONG)base->lib.lib_NegSize + base->lib.lib_PosSize;
-	FreeMem((APTR)((ULONG)base - base->lib.lib_NegSize), size);
+	base_free(base);
 	return segList;
 }
 
 /**
- * LibInit() - Set the library base up: locks, the timings, the MMAL client's state, no sessions.
+ * LibInit() - Set the library base up: the clock, locks, the timings, the MMAL client's state, no sessions.
  * @lib:     the library base (D0), cleared by MakeLibrary()
  * @seglist: the segment list (A0)
  * @SysBase: exec (A6)
  *
- * Return: the base.
+ * Without a clock no wait would end, so the library does not open.
+ *
+ * Return: the base; NULL without a clock in the device tree, the base's memory given back.
  */
 static struct Library *LibInit(struct Library *lib asm("d0"), ULONG seglist asm("a0"), struct ExecBase *SysBase asm("a6"))
 {
@@ -102,11 +115,18 @@ static struct Library *LibInit(struct Library *lib asm("d0"), ULONG seglist asm(
 	base->segList = seglist;
 	base->SysBase = SysBase;
 	base->lib.lib_Revision = (UWORD)LIBRARY_REVISION;
+	APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
+	if (DeviceTreeBase == NULL || !DT_GetClock(DeviceTreeBase, &base->clock))
+	{
+		Kprintf("[videocore] no clock in the device tree\n");
+		base_free(base);
+		return NULL;
+	}
 	InitSemaphore(&base->mmal_lock);
 	InitSemaphore(&base->session_lock);
 	InitSemaphore(&base->image_lock);
 	drv_waitq_init(&base->waitq);
-	base->perf = (struct perf){"videocore", perf_names, base->perf_slots, VCPERF_SLOT_COUNT};
+	base->perf = (struct perf){&base->clock, "videocore", perf_names, base->perf_slots, VCPERF_SLOT_COUNT};
 	mmal_init(base);
 	sessions_init(base);
 	return lib;

@@ -18,6 +18,7 @@
 #include <exec/types.h>
 #include <exec/libraries.h>
 #include <utility/tagitem.h>
+#include <devices/vchiq.h>
 #include <libraries/videocodec.h>
 
 #include <waiter.h>
@@ -41,6 +42,16 @@ struct tool
 
 /* VCA_Backend when BACKEND was given, else nothing: two tag slots */
 #define BACKEND_TAG(t) ((t)->backend != NULL ? VCA_Backend : TAG_IGNORE), (ULONG)(t)->backend
+
+/* What vchiq.device said: its version, and its answer to NSCMD_VQ_GETINFO */
+struct device_info
+{
+	UWORD version;
+	UWORD revision;
+	struct VchiqInfo info;
+};
+
+int device_info_get(struct device_info *out, LONG *error); /* status.c */
 
 typedef int (*command_fn)(struct tool *t, LONG *args);
 

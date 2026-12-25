@@ -257,7 +257,7 @@ static BOOL poll_output(struct vc_session *session, struct VCItem *item)
 			session->ops->output_item(session, object, item);
 			object->at_client = TRUE;
 #ifdef PROFILE
-			object->stamp = get_time();
+			object->stamp = get_time(&session->base->clock);
 #endif
 			return TRUE;
 		}
@@ -332,15 +332,15 @@ static BOOL poll_next(struct vc_session *session, struct VCItem *item)
  */
 BOOL session_poll(struct vc_session *session, struct VCItem *item)
 {
-	PERF_T0(t0);
+	PERF_T0(&session->base->perf, t0);
 	BOOL ready = poll_next(session, item);
 	PERF_ADD(&session->base->perf, VCPERF_POLL, t0);
 #ifdef PROFILE
 	struct VideoCoreBase *base = session->base;
-	if (get_time() - base->perf_reported_at >= PERF_REPORT_US)
+	if (get_time(&base->clock) - base->perf_reported_at >= PERF_REPORT_US)
 	{
 		perf_report(&base->perf);
-		base->perf_reported_at = get_time();
+		base->perf_reported_at = get_time(&base->clock);
 	}
 #endif
 	return ready;
@@ -454,7 +454,7 @@ static BOOL reset_lock(struct VideoCoreBase *base, struct SignalSemaphore *lock)
 	{
 		if (AttemptSemaphore(lock))
 			return TRUE;
-		delay_us(1000);
+		delay_us(&base->clock, 1000);
 	}
 	return FALSE;
 }
@@ -614,7 +614,7 @@ static struct vc_object *object_import(struct vc_session *session, ULONG side, B
 	struct vc_object *object = set_new_object(session, set, is_frame, data, capacity);
 #ifdef PROFILE
 	if (object != NULL)
-		object->stamp = get_time(); /* in the client's hands from now: its release measures from here */
+		object->stamp = get_time(&session->base->clock); /* in the client's hands from now: its release measures from here */
 #endif
 	return object;
 }

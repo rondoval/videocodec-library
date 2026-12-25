@@ -487,7 +487,7 @@ command's source say what the arguments do.
 
 | Command | Does | Facts |
 |---|---|---|
-| `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service), the Pi's timer and every backend's state and counters | `vchiq.*`, `timer.now`, `backend.N.*` |
+| `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service), the time (`timer.now`, microseconds) and every backend's state and counters | `vchiq.*`, `timer.now`, `backend.N.*` |
 | `CODECS` | the codec table; `OF fourcc ...` the library's codec of each FourCC (`VC_CodecOfTag()`) | `codec.N.*`, `of.N.*` |
 | `MARK text` | a line in the debug log, the capture's self-test | |
 | `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5`; `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
@@ -496,7 +496,7 @@ command's source say what the arguments do.
 | `ENCODE` | an H.264 encoder session over a raw file, I420 or any `FORMAT`, `OUTWIDTH` and `OUTHEIGHT` through the ISP; `PROFILE`, `LEVEL`, `RATE` (`VBR`, `CBR`) and `COLORSPACE` the session's; `PACE`, `PACKET`, `GAPS`, `ENDEMPTY`, `HOLD` for the tests | `encode.*`, `packet.N.*` |
 | `DATATYPE` | a picture through datatypes.library, as a program loads one | `datatype.*` |
 | `PAGE` | many pictures at once, a process each (64 at most), as a browser loads a page | `picture.N.*`, `page.*` |
-| `HOLD` | the free RAM the VPU reaches taken, all but `LEAVE` MiB at the end of the largest chunk, until Ctrl-C | `hold.*` |
+| `HOLD` | the free RAM the VPU reaches (as `vchiq.device` tells it) taken, all but `LEAVE` MiB at the end of the largest chunk, until Ctrl-C | `hold.*` |
 | `PROBE name` | a codec backend's entry points called directly, past the library, with what no program may hand them: each must be refused | `probe.*` |
 | `SCREEN` | a Picasso96 screen to record: the colour bars and a moving block, or `NOISE`; `BACK n` steps it behind the others after n seconds, for three; `NATIVE` or `DEPTH 8` a screen VCGrab must refuse | `screen.*` |
 

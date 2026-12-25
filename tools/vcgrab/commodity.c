@@ -435,7 +435,10 @@ int commodity(const struct commodity_args *args)
 	c.priority = (BYTE)args->priority;
 	c.number = 1;
 	if (!waiter_open(&c.waiter))
+	{
+		grab_say("no signal, timer or clock");
 		return RETURN_ERROR;
+	}
 	int rc = cx_open(&c);
 	if (rc == RETURN_OK)
 	{

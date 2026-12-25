@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
  * waiter.h - what a tool waits with: its task and signal, which a videocodec
- * session is told to use, and a timer.
+ * session is told to use, a timer, and the clock its times are read from.
  */
 #ifndef TOOLS_WAITER_H
 #define TOOLS_WAITER_H
@@ -10,12 +10,14 @@
 #include <exec/tasks.h>
 
 #include <drv_timer.h>
+#include <timing.h>
 
 struct waiter
 {
 	struct Task *task;
 	BYTE sig; /* the session's signal, -1 while unallocated */
 	struct drv_timer timer;
+	struct clock clock; /* get_time()'s; it stays valid after waiter_close() */
 };
 
 BOOL waiter_open(struct waiter *w);

@@ -208,7 +208,7 @@ s32 smem_import(struct VideoCoreBase *base, const struct smem_range *ranges, u32
 	if (!batch_reserve(smem, count, ids))
 		return smem->up ? LINK_ERR_NOSPACE : LINK_ERR_STATE;
 
-	PERF_T0(t0);
+	PERF_T0(&base->perf, t0);
 	s32 status = 0;
 	u32 sent = 0;
 	while (sent < count && status == 0)
@@ -310,7 +310,7 @@ void smem_released_wait(struct VideoCoreBase *base)
 	struct smem_client *smem = &base->smem;
 	if (imports_released(base, NULL))
 		return;
-	PERF_T0(t0);
+	PERF_T0(&base->perf, t0);
 	if (link_wait(base, imports_released, NULL, LINK_WAIT_MS) != 0)
 	{
 		for (u32 i = 0; i < SMEM_IMPORTS_MAX; i++)

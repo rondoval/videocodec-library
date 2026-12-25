@@ -122,7 +122,7 @@ BOOL vpu_has_flush_sync(const struct VideoCoreBase *base)
  */
 static void service_close(struct VideoCoreBase *base)
 {
-	PERF_T0(t0);
+	PERF_T0(&base->perf, t0);
 	if (base->reset_guarded && reset_guard_remove(&base->reset_guard)) /* before vchiq.device's can go: this one sits on it */
 		base->reset_guarded = FALSE;
 	link_close(base);
@@ -158,7 +158,7 @@ static s32 service_open(struct VideoCoreBase *base)
 		Kprintf("[videocore] no DMA-reachable memory\n");
 		return LINK_ERR_STATE;
 	}
-	PERF_T0(t0);
+	PERF_T0(&base->perf, t0);
 	s32 status = link_open(base);
 	if (status != 0)
 		return status;
@@ -321,7 +321,7 @@ static LONG component_ports_read(struct VideoCoreBase *base, struct mmal_compone
  */
 static LONG component_build(struct VideoCoreBase *base, struct mmal_component *component, const char *name)
 {
-	PERF_T0(t0);
+	PERF_T0(&base->perf, t0);
 	struct mmal_msg_component_create request;
 	struct mmal_msg_component_create_reply reply;
 	u32 reply_size = sizeof(reply);
@@ -631,7 +631,7 @@ void mmal_component_destroy(struct VideoCoreBase *base, struct mmal_component *c
 	struct ExecBase *SysBase = base->SysBase;
 
 	ObtainSemaphore(&base->mmal_lock);
-	PERF_T0(t0);
+	PERF_T0(&base->perf, t0);
 	for (u32 i = 0; i < component->port_count; i++)
 		if (component->ports[i].enabled)
 			(void)port_disable(base, &component->ports[i]); /* a tunnel's far end follows, so it is skipped when its turn comes */

@@ -185,7 +185,7 @@ static void encode_frame_fill(struct encode *e, struct VCFrame *f)
 static u32 picture_due(const struct encode *e)
 {
 	u32 due = (u32)(picture_time(e, e->sent) - picture_time(e, 0));
-	u32 gone = get_time() - e->t_start;
+	u32 gone = get_time(&e->t->waiter.clock) - e->t_start;
 	return gone < due ? due - gone : 0;
 }
 
@@ -210,7 +210,7 @@ static void encode_paced(struct encode *e)
 {
 	if (e->waiting == NULL || picture_due(e) != 0)
 		return;
-	u32 gone = get_time() - e->t_start;
+	u32 gone = get_time(&e->t->waiter.clock) - e->t_start;
 	if (gone > (u32)picture_time(e, e->sent) + FRAME_LATE_US)
 		e->late++;
 	struct VCFrame *f = e->waiting;
@@ -297,10 +297,10 @@ static void encode_loop(struct encode *e)
 		if (e->failed || e->eos)
 			return;
 		encode_paced(e);
-		u32 w0 = get_time();
+		u32 w0 = get_time(&e->t->waiter.clock);
 		ULONG idle_ms = e->waiting != NULL ? picture_due(e) / 1000u : e->hold != 0 ? HOLD_MS : IDLE_MS;
 		ULONG seen = waiter_wait(&e->t->waiter, 0, idle_ms);
-		e->t_wait += get_time() - w0;
+		e->t_wait += get_time(&e->t->waiter.clock) - w0;
 		if (seen == 0 && e->held != 0)
 		{
 			e->stalled = TRUE;
@@ -444,9 +444,9 @@ int do_encode(struct tool *t, LONG *args)
 		goto out_files;
 	}
 
-	e.t_start = get_time();
+	e.t_start = get_time(&t->waiter.clock);
 	encode_loop(&e);
-	u32 total_us = get_time() - e.t_start;
+	u32 total_us = get_time(&t->waiter.clock) - e.t_start;
 	ULONG ms = total_us / 1000u;
 	kv_unum("encode.pictures", e.sent);
 	kv_unum("encode.pictures_out", e.pictures);
@@ -472,9 +472,9 @@ int do_encode(struct tool *t, LONG *args)
 	}
 	else
 		rc = RETURN_OK;
-	u32 t_close = get_time();
+	u32 t_close = get_time(&t->waiter.clock);
 	VC_CloseSession(e.s);
-	kv_unum("encode.close_ms", (get_time() - t_close) / 1000u);
+	kv_unum("encode.close_ms", (get_time(&t->waiter.clock) - t_close) / 1000u);
 out_files:
 	if (e.tmp != NULL)
 		FreeVec(e.tmp);

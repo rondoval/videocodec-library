@@ -1,3 +1,12 @@
+# Release notes - videocodec-library 0.9
+
+- **It finds the Raspberry Pi's clock in the device tree** instead of at a fixed address,
+  so it goes on working with an Emu68 that lays the machine out in another way. Without a
+  clock there `videocore.codec` does not open and `VCGrab` says so.
+- Everything else works as in 0.8.
+- **For developers:** it builds with emu68-common 3.0.
+
+
 # Release notes - videocodec-library 0.8
 
 - **The codec table says which bit depth each decoder takes.** A decoder that also takes

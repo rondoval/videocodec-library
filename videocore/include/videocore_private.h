@@ -43,6 +43,7 @@
 #include <drv_waitq.h>
 #include <perf.h>
 #include <reset_guard.h>
+#include <timing.h>
 #include <devices/vchiq.h>
 #include <libraries/videocodec_backend.h>
 #include <mmal.h>
@@ -109,6 +110,7 @@ struct VideoCoreBase
 	struct Library lib;
 	ULONG segList;
 	struct ExecBase *SysBase;
+	struct clock clock; /* found at init (videocore_lib.c): what every time stamp and wait reads */
 	struct SignalSemaphore mmal_lock; /* every MMAL structure, the imports, the reach and the link */
 	struct drv_waitq waitq;           /* callers waiting for replies, buffers, free requests (under mmal_lock) */
 	struct dma_mem_ctx dma;

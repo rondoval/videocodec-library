@@ -75,6 +75,7 @@ static struct
 	volatile ULONG ended; /* tasks done, under Forbid() */
 	struct Task *parent;  /* told each time a task ends */
 	ULONG sigmask;
+	const struct clock *clock; /* the tool's */
 } page;
 
 struct Library *DataTypesBase;
@@ -177,7 +178,6 @@ static BOOL datatype_descriptor(const char *file)
  */
 int do_datatype(struct tool *t, LONG *args)
 {
-	(void)t;
 	const char *file = arg_str(args, ARG_FILE), *outname = arg_str(args, ARG_OUT);
 	DataTypesBase = OpenLibrary((CONST_STRPTR) "datatypes.library", 44);
 	if (DataTypesBase == NULL)
@@ -189,9 +189,9 @@ int do_datatype(struct tool *t, LONG *args)
 	kv_str("datatype.file", file);
 	if (!datatype_descriptor(file))
 		goto out;
-	u32 t0 = get_time();
+	u32 t0 = get_time(&t->waiter.clock);
 	Object *o = picture_new(file);
-	u32 took = get_time() - t0;
+	u32 took = get_time(&t->waiter.clock) - t0;
 	struct BitMapHeader *bmh = NULL;
 	if (o != NULL)
 		GetDTAttrs(o, PDTA_BitMapHeader, (ULONG)&bmh, TAG_DONE);
@@ -257,9 +257,9 @@ static void page_task(void)
 	Permit();
 	Wait(SIGBREAKF_CTRL_F);
 
-	p->started = get_time();
+	p->started = get_time(page.clock);
 	Object *o = picture_new(p->file);
-	p->took = get_time() - p->started;
+	p->took = get_time(page.clock) - p->started;
 	p->rc = o == NULL ? IoErr() : -1;
 	if (o != NULL)
 	{
@@ -378,6 +378,7 @@ int do_page(struct tool *t, LONG *args)
 	memset(&page, 0, sizeof(page));
 	page.parent = t->waiter.task;
 	page.sigmask = waiter_sigmask(&t->waiter);
+	page.clock = &t->waiter.clock;
 	for (ULONG c = 0; c < copies; c++)
 		for (ULONG f = 0; files[f] != NULL && page.count < PAGE_PICTURES_MAX; f++)
 			page.pictures[page.count++].file = files[f];

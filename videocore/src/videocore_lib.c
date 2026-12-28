@@ -16,6 +16,7 @@
 #include <minlist.h>
 
 #include <videocore_private.h>
+#include <videocore_session.h>
 
 /* The perf slots' names, as enum videocore_perf_slot orders them (profile tier) */
 static const char *const perf_names[VCPERF_SLOT_COUNT] = {"rx_parked", "rx_payload", "out_vpu",    "out_client", "in_vpu",
@@ -99,7 +100,7 @@ static ULONG LibExpunge(struct VideoCoreBase *base asm("a6"))
 }
 
 /**
- * LibInit() - Set the library base up: the clock, locks, the timings, the MMAL client's state, no sessions.
+ * LibInit() - Set the library base up: clock, VPU looked for, locks, timings, the MMAL client's state, no sessions.
  * @lib:     the library base (D0), cleared by MakeLibrary()
  * @seglist: the segment list (A0)
  * @SysBase: exec (A6)
@@ -122,6 +123,7 @@ static struct Library *LibInit(struct Library *lib asm("d0"), ULONG seglist asm(
 		base_free(base);
 		return NULL;
 	}
+	base->vpu_found = vpu_present(DeviceTreeBase);
 	InitSemaphore(&base->mmal_lock);
 	InitSemaphore(&base->session_lock);
 	InitSemaphore(&base->image_lock);

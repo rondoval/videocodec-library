@@ -242,7 +242,7 @@ static void summary_session(struct summary *sum, const char *driver)
  * @vi:  what the driver said about itself
  *
  * A driver with no codecs drives hardware this machine lacks (rpivid.codec on
- * a Pi 3, which has no HEVC block): the Install script copies it everywhere,
+ * a Pi 3, which has no HEVC block, videocore.codec on a Pi 5): the Install script copies it everywhere,
  * so that is no failure.
  */
 static void summary_driver(struct summary *sum, const struct VCInfo *vi)

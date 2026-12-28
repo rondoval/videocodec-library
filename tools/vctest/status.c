@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
  * status.c - STATUS: vchiq.device's connection and counters as the codecs
- * leave them (NSCMD_VQ_GETINFO, a request that opens no service) and every
- * codec driver's (VC_GetBackendInfo()); CODECS: the codec table
- * (VC_QueryCodec()).  The same facts VCInfo prints for people, as key=value.
+ * leave them (NSCMD_VQ_GETINFO, a request that opens no service; left out on
+ * a machine without the VideoCore's link) and every codec driver's
+ * (VC_GetBackendInfo()); CODECS: the codec table (VC_QueryCodec()).  The same
+ * facts VCInfo prints for people, as key=value.
  */
 #ifdef __INTELLISENSE__
 #include <clib/exec_protos.h>
@@ -68,15 +69,13 @@ int device_info_get(struct device_info *out, LONG *error)
 }
 
 /**
- * do_status() - STATUS: the connection's state and counters, and every backend's.
- * @t:    the tool
- * @args: none
+ * link_print() - vchiq.device's state and counters (vchiq.*).
+ * @clock: what tells the time (timer.now)
  *
  * Return: RETURN_OK; RETURN_ERROR when vchiq.device did not open; RETURN_FAIL when it did not answer.
  */
-int do_status(struct tool *t, LONG *args)
+static int link_print(const struct clock *clock)
 {
-	(void)args;
 	struct device_info device;
 	LONG error;
 	int rc = device_info_get(&device, &error);
@@ -98,7 +97,7 @@ int do_status(struct tool *t, LONG *args)
 	kv_unum("vchiq.session", info.vi_Sessions);
 	kv_unum("vchiq.version", info.vi_VersionCommon);
 	kv_hex("vchiq.flags", info.vi_Flags);
-	kv_unum("timer.now", get_time(&t->waiter.clock));
+	kv_unum("timer.now", get_time(clock));
 	kv_unum("vchiq.services", info.vi_Services);
 	kv_unum("vchiq.rx_pos", info.vi_RxPos);
 	kv_unum("vchiq.tx_pos", info.vi_TxPos);
@@ -118,7 +117,17 @@ int do_status(struct tool *t, LONG *args)
 	kv_hex("vchiq.reach.bus", info.vi_ReachBus);
 	kv_hex("vchiq.uncached.start", info.vi_UncachedStart);
 	kv_hex("vchiq.uncached.end", info.vi_UncachedEnd);
+	return RETURN_OK;
+}
 
+/**
+ * backends_print() - Every backend's state and counters (backend.N.*), and how many there are.
+ *
+ * Return: FALSE if videocore.codec lists no codec: this machine has no link to a VideoCore (a Pi 5).
+ */
+static BOOL backends_print(void)
+{
+	BOOL vpu = TRUE;
 	ULONG n = 0;
 	for (; VideoCodecBase != NULL; n++)
 	{
@@ -129,6 +138,8 @@ int do_status(struct tool *t, LONG *args)
 		vi.MaxCounters = ARRAY_SIZE(counters);
 		if (VC_GetBackendInfo(n, &vi) != 0)
 			break;
+		if (vi.Codecs == 0 && strcmp((const char *)vi.Backend, "videocore.codec") == 0)
+			vpu = FALSE;
 		kv_str(kv_at("backend", n, "name"), (const char *)vi.Backend);
 		kv_version(kv_at("backend", n, "abi"), vi.ABIVersion >> 16, vi.ABIVersion & 0xffffu);
 		kv_unum(kv_at("backend", n, "codecs"), vi.Codecs);
@@ -147,7 +158,25 @@ int do_status(struct tool *t, LONG *args)
 		}
 	}
 	kv_unum("backends", n);
-	return RETURN_OK;
+	return vpu;
+}
+
+/**
+ * do_status() - STATUS: every backend's state and counters, and the connection's.
+ * @t:    the tool
+ * @args: none
+ *
+ * vpu=no is a machine without the VideoCore's link (a Pi 5): that is no
+ * failure, and the backends are all there is to report.
+ *
+ * Return: RETURN_OK; link_print()'s when the connection did not answer.
+ */
+int do_status(struct tool *t, LONG *args)
+{
+	(void)args;
+	const BOOL vpu = backends_print();
+	kv_bool("vpu", vpu);
+	return vpu ? link_print(&t->waiter.clock) : RETURN_OK;
 }
 
 /**

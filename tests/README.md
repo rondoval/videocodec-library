@@ -44,7 +44,7 @@ Kinora's (the datatype's line in `S:User-Startup` included).
     tests/run.sh                     # everything automatic, about 25 minutes
     tests/run.sh -m "not slow"       # without the level probes and the whole still set
     tests/run.sh --collect-only -q
-    tests/run.sh host                # no Amiga: videocodectest's own tests, the code gates, traceability
+    tests/run.sh host                # no Amiga: videocodectest's own tests, the logic tier, the code gates, traceability
 
 Options: `--server`, `--install-dir`, `--build-dir`, `--run-dir`,
 `--no-install`, `--no-reboot`, `--hands`, `--profile`,
@@ -59,8 +59,15 @@ Markers: `smoke`, `slow`, `reboot` (run last; `--no-reboot` drops them),
 ## The host tier
 
 `tests/run.sh host` needs no Amiga and runs in seconds: the tests of
-videocodectest's picture maths and material recipes (`unit/`), and the gates
-(`gates/`):
+videocodectest's picture maths and material recipes (`unit/`), the logic tier
+(`logic/`) and the gates (`gates/`).
+
+The logic tier runs the libraries' own sources, which Kinora's build makes into
+programs for the 68k, under `vamos` (amitools): videocore.codec's table over the
+device trees of the boards (`LogicTable`; `trees/` has the suite's own). It needs
+`vamos` and `dtc` (Debian's `device-tree-compiler`), and fails without them.
+
+The gates:
 
 - **Kernel-doc:** every function of the repository's C has its comment, with
   each parameter and the return value. The mkv-writer submodule is left out.
@@ -119,5 +126,6 @@ developer-guide section 6.
       tools.py           what the tests share: status checks, stills, the colour-bar judgement
     test_*.py          the tests, one module per area
     unit/              host-only tests of videocodectest
+    logic/, trees/     the libraries' sources under vamos, and device trees for them
     gates/             the code gates and the traceability items
     complexity-allow.txt, TRACEABILITY.md (written by the host tier), baselines.json

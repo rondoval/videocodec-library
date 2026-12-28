@@ -3,7 +3,8 @@
 # videocodec-library's test suite (README.md), in Kinora's tree (external/videocodec-library).
 #
 #   run.sh [pytest options]             the hardware suite, e.g. run.sh -m smoke --server amiga-pi4
-#   run.sh host [pytest options]        videocodectest's own tests, the code gates and traceability; no Amiga
+#   run.sh host [pytest options]        videocodectest's own tests, the logic tier (the libraries' sources under vamos),
+#                                       the code gates and traceability; no Amiga. Needs vamos and dtc.
 #   run.sh material [--only NAME]       make the test material ahead of time
 #
 # Give an option that names a directory as --build-dir=PATH, with the equals sign: pytest takes a
@@ -23,6 +24,9 @@ if [ ! -f "$harness/emu68test/plugin.py" ]; then
     echo "run.sh: no test harness in $harness: build Kinora first (scripts/docker-build.sh)" >&2
     exit 10
 fi
+if [ -f "$root/external/emu68-common/testing/check-installed.sh" ]; then      # an older emu68-common has none
+    sh "$root/external/emu68-common/testing/check-installed.sh" "$harness" || exit 10
+fi
 venv="$here/.venv"
 if [ ! -x "$venv/bin/python" ]; then
     python3 -m venv "$venv"
@@ -34,13 +38,14 @@ places="--build-dir=$root/build/videocodec-library --install-dir=$root/install"
 case "${1:-}" in
     host)
         shift
-        exec "$venv/bin/python" -m pytest $places unit gates "$@"
+        # the harness adds the component's name to the build directory it is given
+        exec "$venv/bin/python" -m pytest --build-dir="$root/build" unit logic gates "$@"
         ;;
     material)
         shift
         exec "$venv/bin/python" -m videocodectest.material "$@"
         ;;
     *)
-        exec "$venv/bin/python" -m pytest $places --ignore=unit --ignore=gates "$@"
+        exec "$venv/bin/python" -m pytest $places --ignore=unit --ignore=logic --ignore=gates "$@"
         ;;
 esac

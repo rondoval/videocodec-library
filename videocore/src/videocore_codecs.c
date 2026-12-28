@@ -3,6 +3,7 @@
  * videocore_codecs.c - what this backend does: the codec table the frontend
  * reads (VCB_QueryCodec()), and the questions asked of it.
  */
+#include <devtree.h>
 #include <memory.h>
 #include <strutil.h>
 
@@ -92,17 +93,35 @@ BOOL codec_reads(ULONG kind, ULONG codec, ULONG format)
 }
 
 /**
+ * vpu_present() - Whether the device tree has the message link (VCHIQ) that vchiq.device reaches the VPU through.
+ * @DeviceTreeBase: devicetree.resource
+ *
+ * Return: FALSE on a Pi 5, whose firmware offers no codecs, and where Emu68 keeps the link for itself.
+ */
+BOOL vpu_present(APTR DeviceTreeBase)
+{
+	return DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2711-vchiq", DT_STATUS_OKAY) != NULL || /* Pi 4, CM4 */
+	       DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2836-vchiq", DT_STATUS_OKAY) != NULL;   /* Pi 3, Zero 2 W */
+}
+
+/**
  * codec_count() - The rows of the codec table.
+ * @base: the library base
+ *
+ * A machine whose device tree has no link to the VPU (a Pi 5) has none of
+ * these codecs: with an empty table videocodec.library says so, or takes
+ * another backend, before any session is opened.
  *
  * Return: how many rows codec_query() answers.
  */
-ULONG codec_count(void)
+ULONG codec_count(const struct VideoCoreBase *base)
 {
-	return ARRAY_SIZE(codec_table);
+	return base->vpu_found ? ARRAY_SIZE(codec_table) : 0;
 }
 
 /**
  * codec_query() - One row of the codec table (VCB_QueryCodec()).
+ * @base:  the library base
  * @index: the row, 0 upward
  * @info:  the caller's structure, filled as far as its Size reaches
  *
@@ -112,9 +131,9 @@ ULONG codec_count(void)
  *
  * Return: 0, or VCERR_BADPARAM past the last row.
  */
-LONG codec_query(ULONG index, struct VCCodecInfo *info)
+LONG codec_query(const struct VideoCoreBase *base, ULONG index, struct VCCodecInfo *info)
 {
-	if (index >= codec_count())
+	if (index >= codec_count(base))
 		return VCERR_BADPARAM;
 	struct VCCodecInfo row;
 	memset(&row, 0, sizeof(row));

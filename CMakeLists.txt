@@ -33,6 +33,14 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/install" CACHE PATH "Install path" FORCE)
 endif()
 
+# Sources built into more than one binary: a still picture's header (image_info.c),
+# for videocodec.library's VC_GetImageInfo(), videocore.codec's checks and
+# vcjpeg.datatype; the JPEG markers (jpeg.h).
+set(VIDEOCODEC_SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+
+# Built, never installed.  Before the debug definitions: nothing answers at the debug port under vamos.
+add_subdirectory(tests/logic)
+
 # Debug-output backend defines (EMU68_DEBUG_BACKEND, see emu68-common).
 emu68_debug_definitions()
 # cache_ops.h LVO-fallback define (EMU68_FORCE_LVO_CACHE_OPS, see emu68-common).
@@ -58,11 +66,6 @@ set(VIDEOCODEC_MODULE_LINK_OPTIONS
     -Wextra
     -s
 )
-
-# Sources built into more than one binary: a still picture's header (image_info.c),
-# for videocodec.library's VC_GetImageInfo(), videocore.codec's checks and
-# vcjpeg.datatype; the JPEG markers (jpeg.h).
-set(VIDEOCODEC_SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared)
 
 add_subdirectory(videocodec)
 add_subdirectory(videocore)

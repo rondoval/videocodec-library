@@ -240,6 +240,11 @@ calls only.
 The MMAL client, ported from Broadcom's BSD `userland` and reduced to one
 library-owned instance, with the sessions built on it.
 
+Its codec table is empty on a machine whose device tree has no link to the VPU for
+`vchiq.device` to drive (`vpu_present()`; a Pi 5): `videocodec.library` then
+answers that no backend does the codec, instead of opening sessions that can only
+fail.
+
 ### 5.1 Structure
 
 ```mermaid

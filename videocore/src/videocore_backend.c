@@ -38,7 +38,7 @@ static void add_counter(struct VCInfo *info, const char *name, ULONG value)
  * (messages the VPU sent), events_dropped (lost for lack of room: should stay
  * 0), buffers_back (buffers the VPU returned) and stray (replies nobody waited
  * for: should stay 0).  The codec memory comes from gencmd, 0 and 0 if it
- * does not answer.
+ * does not answer or the machine has no VPU link.
  *
  * Return: 0, or VCERR_BADPARAM for a structure too small for the ABI version.
  */
@@ -56,7 +56,7 @@ LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct VideoCoreBase *base asm("
 		all.MaxCounters = info->MaxCounters;
 	}
 	all.ABIVersion = VCB_ABI_VERSION;
-	all.Codecs = codec_count();
+	all.Codecs = codec_count(base);
 	strlcpy((char *)all.Backend, LIBRARY_NAME, sizeof(all.Backend));
 	all.Sessions = base->session_count;
 	struct mmal_counters counters;
@@ -68,7 +68,8 @@ LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct VideoCoreBase *base asm("
 	add_counter(&all, "events_dropped", counters.events_dropped);
 	add_counter(&all, "buffers_back", counters.buffers_back);
 	add_counter(&all, "stray", counters.stray_messages);
-	(void)gencmd_codec_memory(base, &all.MemTotal, &all.MemFree);
+	if (base->vpu_found)
+		(void)gencmd_codec_memory(base, &all.MemTotal, &all.MemFree);
 
 	memcpy(info, &all, all.Size);
 	return 0;
@@ -84,10 +85,9 @@ LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct VideoCoreBase *base asm("
  */
 LONG VCB_QueryCodec(ULONG index asm("d0"), struct VCCodecInfo *info asm("a0"), struct VideoCoreBase *base asm("a6"))
 {
-	(void)base;
 	if (info == NULL || !VC_HAS_FIELD(info->Size, struct VCCodecInfo, Kind))
 		return VCERR_BADPARAM;
-	return codec_query(index, info);
+	return codec_query(base, index, info);
 }
 
 /**

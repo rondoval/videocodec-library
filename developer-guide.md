@@ -487,7 +487,7 @@ command's source say what the arguments do.
 
 | Command | Does | Facts |
 |---|---|---|
-| `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service), the time (`timer.now`, microseconds) and every backend's state and counters | `vchiq.*`, `timer.now`, `backend.N.*` |
+| `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service) and the time (`timer.now`, microseconds), both left out on a machine without the VideoCore's link (`vpu=no`, a Pi 5), and every backend's state and counters | `vpu`, `vchiq.*`, `timer.now`, `backend.N.*` |
 | `CODECS` | the codec table; `OF fourcc ...` the library's codec of each FourCC (`VC_CodecOfTag()`) | `codec.N.*`, `of.N.*` |
 | `MARK text` | a line in the debug log, the capture's self-test | |
 | `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5`; `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
@@ -676,7 +676,7 @@ tests/run.sh                            # everything automatic, about 25 minutes
 tests/run.sh -m "not slow"              # without the level probes and the whole still set
 tests/run.sh test_images.py -k jpeg     # pytest's own selection
 tests/run.sh --collect-only -q          # the list of tests
-tests/run.sh host                       # no Amiga: the suite's own modules, the code gates, traceability
+tests/run.sh host                       # no Amiga: the suite's own modules, the logic tier, the code gates, traceability
 ```
 
 The options, beside pytest's own (emu68test's plugin and `tests/videocodectest/plugin.py`):

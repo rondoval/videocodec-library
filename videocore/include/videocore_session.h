@@ -42,10 +42,12 @@ LONG session_flush(struct vc_session *session);
 LONG session_set_attrs(struct vc_session *session, const struct VCSessionParams *changes);
 
 /* videocore_codecs.c: what this backend does (no lock needed) */
+/* Whether the device tree has the VPU's message link; without it the table is empty */
+BOOL vpu_present(APTR DeviceTreeBase);
 /* One row of the codec table (VCB_QueryCodec()) */
-LONG codec_query(ULONG index, struct VCCodecInfo *info);
+LONG codec_query(const struct VideoCoreBase *base, ULONG index, struct VCCodecInfo *info);
 /* The rows of the codec table */
-ULONG codec_count(void);
+ULONG codec_count(const struct VideoCoreBase *base);
 /* Whether a codec is a still picture's: the image calls' only, never a client's session */
 BOOL codec_still(ULONG codec);
 /* Whether the image calls take a kind and codec (a VCCF_Image row) */

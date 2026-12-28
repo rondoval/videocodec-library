@@ -3,8 +3,12 @@
 - **It finds the Raspberry Pi's clock in the device tree** instead of at a fixed address,
   so it goes on working with an Emu68 that lays the machine out in another way. Without a
   clock there `videocore.codec` does not open and `VCGrab` says so.
+- **On a machine without the VideoCore's codecs (a Pi 5)** `videocore.codec` lists no
+  codec. A program is told at once that nothing decodes its film or picture; before, the
+  session was offered and then failed. `VCInfo` says that the hardware is not in this machine.
 - Everything else works as in 0.8.
-- **For developers:** it builds with emu68-common 3.0.
+- **For developers:** it builds with emu68-common 3.0. `tests/run.sh host` now also runs the
+  libraries' own code on the PC; it needs `vamos` and `dtc`.
 
 
 # Release notes - videocodec-library 0.8

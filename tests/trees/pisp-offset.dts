@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * pisp-offset.dts - no board: a Pi 5 whose PiSP Back End reaches the RAM at other addresses than the 68k
+ * (0x10000000 higher).
+ */
+/include/ "pi5-guest.dts"
+
+/ {
+	axi {
+		dma-ranges = <0x0 0x11000000  0x0 0x01000000  0x0 0x77000000>;
+	};
+};

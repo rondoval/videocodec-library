@@ -1,14 +1,19 @@
 # Release notes - videocodec-library 0.9
 
-- **It finds the Raspberry Pi's clock in the device tree** instead of at a fixed address,
-  so it goes on working with an Emu68 that lays the machine out in another way. Without a
-  clock there `videocore.codec` does not open and `VCGrab` says so.
-- **On a machine without the VideoCore's codecs (a Pi 5)** `videocore.codec` lists no
-  codec. A program is told at once that nothing decodes its film or picture; before, the
-  session was offered and then failed. `VCInfo` says that the hardware is not in this machine.
-- Everything else works as in 0.8.
-- **For developers:** it builds with emu68-common 3.0. `tests/run.sh host` now also runs the
-  libraries' own code on the PC; it needs `vamos` and `dtc`.
+- **H.265 films show their picture on a Raspberry Pi 5.** The new `pisp.codec` scales and
+  converts them on the Pi 5's image processor: 8-bit and 10-bit films up to 4096x2304, on 24-
+  and 32-bit screens. It is untested on the older Pi 5 chip (BCM2712 C0).
+- **10-bit H.265 films larger than 1080p play on a Pi 4 or CM4,** up to 4096x2304. A 4K film
+  may not reach its full rate. This needs the `rpivid.codec` that comes with this release.
+- **Films in BT.2020 colours** (most 4K and HDR films) are converted with the right matrix.
+  They still look pale, as their wide colours and HDR curve are not converted.
+- **On a Pi 5, programs are told at once** that the VideoCore cannot decode a film or picture,
+  and `VCInfo` says why. Before, the session opened and then failed.
+- **For programmers:** `VCCS_BT2020` and `VCCS_BT2020_Full` are new values of `VCA_ColorSpace`.
+  A 10-bit H.265 decoder now writes `VCF_NV12_10_COL128` instead of `VCF_NV12_COL128`, which
+  matters only to programs that ask for the column format by name. The rules for `pisp.codec`'s
+  output frames are in developer-guide.md 2.2.
+- **For developers:** building needs emu68-common 3.0.
 
 
 # Release notes - videocodec-library 0.8

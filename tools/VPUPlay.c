@@ -293,16 +293,18 @@ static const char *format_names(ULONG mask, char *out, ULONG room)
 }
 
 /**
- * query_formats() - Which of the Picasso96 formats the backend writes: its H.264 decoder's format list.
+ * query_formats() - Find the H.264 decoder that writes Picasso96 formats, and which ones.
  *
  * @p: the player
  *
- * Sets p->isp_formats and prints backend.name and backend.formats.
+ * Uses the first such decoder in the codec table and skips the others: a software decoder can write planar
+ * pictures only.  Sets p->isp_formats and prints backend.name and backend.formats.
  *
- * Return: TRUE when the backend writes at least one format.
+ * Return: TRUE with a decoder found; FALSE with fail= printed.
  */
 static BOOL query_formats(struct play *p)
 {
+	BOOL decoder_found = FALSE;
 	for (ULONG i = 0;; i++)
 	{
 		struct VCCodecInfo ci;
@@ -311,17 +313,18 @@ static BOOL query_formats(struct play *p)
 			break;
 		if (ci.Codec != VCC_H264 || ci.Kind != VCK_Decoder)
 			continue;
+		decoder_found = TRUE;
 		for (const struct pixel_format *pf = pixel_formats; pf->name != NULL; pf++)
 			if (ci.OutputFormats & VCF_MASK(pf->vcf))
 				p->isp_formats |= pixel_format_bit(pf);
+		if (p->isp_formats == 0)
+			continue;
 		char names[128];
 		kv_str("backend.name", (const char *)ci.Backend);
 		kv_str("backend.formats", format_names(p->isp_formats, names, sizeof(names)));
-		if (p->isp_formats == 0)
-			kv_str("fail", "the backend writes no Picasso96 format");
-		return p->isp_formats != 0;
+		return TRUE;
 	}
-	kv_str("fail", "no backend decodes H.264");
+	kv_str("fail", decoder_found ? "no H.264 decoder writes a Picasso96 format" : "no backend decodes H.264");
 	return FALSE;
 }
 

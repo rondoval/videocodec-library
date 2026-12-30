@@ -48,7 +48,7 @@ static BOOL step_formats(void *context, const char *prefix, const char *operands
  * @job:    the job
  * @tiles:  its tile records
  */
-static void print_job(const char *prefix, const struct pisp_job *job, const u8 *tiles)
+static void print_job(const char *prefix, const struct pisp_job *job, const struct pisp_tile *tiles)
 {
 	char key[LOGIC_KEY_TEXT];
 	static char text[2 * PISP_TILE_BYTES + 1];
@@ -62,10 +62,11 @@ static void print_job(const char *prefix, const struct pisp_job *job, const u8 *
 	logic_print_number(prefix, ".tiles", job->tile_count);
 	for (u32 i = 0; i < job->tile_count; i++)
 	{
+		const u8 *record = (const u8 *)&tiles[i];
 		for (u32 byte = 0; byte < PISP_TILE_BYTES; byte++)
 		{
-			text[2 * byte] = HEX_DIGITS[tiles[i * PISP_TILE_BYTES + byte] >> 4];
-			text[2 * byte + 1] = HEX_DIGITS[tiles[i * PISP_TILE_BYTES + byte] & 15];
+			text[2 * byte] = HEX_DIGITS[record[byte] >> 4];
+			text[2 * byte + 1] = HEX_DIGITS[record[byte] & 15];
 		}
 		logic_key(key, prefix, ".tile.%u", (unsigned)i);
 		kv_str(key, text);
@@ -83,7 +84,7 @@ static void print_job(const char *prefix, const struct pisp_job *job, const u8 *
 static BOOL step_job(void *context, const char *prefix, const char *operands)
 {
 	static struct pisp_job job;
-	static u8 tiles[PISP_TILES_MAX * PISP_TILE_BYTES];
+	static struct pisp_tile tiles[PISP_TILES_MAX];
 	char key[LOGIC_KEY_TEXT];
 	ULONG n[JOB_NUMBERS];
 	(void)context;

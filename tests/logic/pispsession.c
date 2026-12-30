@@ -12,6 +12,8 @@
  * interrupt; "service" is what the task does when it is woken.
  *
  *     chip=<version>   the block's version register (before the first open)
+ *     source=<x>,<y>,<w>,<h>
+ *                      the part of the input that the next open converts (VCA_SourceRect)
  *     open=<in format>,<width>,<height>,<out format>,<out width>,<out height>,<out pitch>,<keep aspect>,
  *          <have dest>,<x>,<y>,<w>,<h>,<output count>,<colour>
  *                      open a session and make it the current one
@@ -21,6 +23,7 @@
  *     send=<frame>,<pts>,<flags>
  *                      send input frame n
  *     done             the block finished its job
+ *     hang=<0|1>       the job never ends; 0: an abort stops it, 1: nothing does
  *     time=<us>        that much time passes
  *     service          engine_service()
  *     poll             every item the current session has
@@ -51,6 +54,7 @@
 #define SESSIONS_MAX 4u
 #define OPEN_NUMBERS 15u
 #define ATTRS_NUMBERS 11u
+#define SOURCE_NUMBERS 4u
 #define TEST_SIGNAL 0x100u
 #define FAR_ADDRESS ((APTR)0x00000400) /* on 128 bytes, and in no window */
 
@@ -62,7 +66,38 @@ static struct
 	struct pisp_session *sessions[SESSIONS_MAX];
 	ULONG current;
 	ULONG done; /* the jobs the model finished */
+	BOOL abortable;       /* an abort stops the job that hangs */
+	ULONG have_source;    /* TRUE if source is for the next open */
+	struct VCRect source;
 } model;
+
+/**
+ * clock_scaled_time() - Not used: the model's clock counts microseconds.
+ * @clock: the clock
+ *
+ * This and delay_us() take the place of emu68-common's, which would wait for
+ * ever for a counter that only the test moves.
+ *
+ * Return: 0.
+ */
+u32 clock_scaled_time(const struct clock *clock)
+{
+	(void)clock;
+	return 0;
+}
+
+/**
+ * delay_us() - Let time pass, and let the block react to an abort.
+ * @clock: the clock
+ * @us:    the time
+ */
+void delay_us(const struct clock *clock, u32 us)
+{
+	(void)clock;
+	model.counter = le32(le32(model.counter) + us);
+	if (model.abortable && (mmio_read32(model.regs + PISP_REG_CONTROL) & PISP_CONTROL_ABORT) != 0)
+		mmio_write32(0, model.regs + PISP_REG_STATUS);
+}
 
 /**
  * current() - The current session.
@@ -107,6 +142,26 @@ static BOOL step_chip(void *context, const char *prefix, const char *operands)
 }
 
 /**
+ * step_source() - Set the part of the input that the next open converts.
+ * @context:  the library base
+ * @prefix:   the step's prefix
+ * @operands: x, y, width, height
+ *
+ * Return: FALSE without four numbers.
+ */
+static BOOL step_source(void *context, const char *prefix, const char *operands)
+{
+	ULONG n[SOURCE_NUMBERS];
+	(void)context;
+	(void)prefix;
+	if (operands == NULL || !logic_numbers(operands, n, SOURCE_NUMBERS))
+		return FALSE;
+	model.source = (struct VCRect){(LONG)n[0], (LONG)n[1], (LONG)n[2], (LONG)n[3]};
+	model.have_source = TRUE;
+	return TRUE;
+}
+
+/**
  * step_open() - Open a session in the next free place and make it the current one.
  * @context:  the library base
  * @prefix:   the step's prefix
@@ -134,6 +189,9 @@ static BOOL step_open(void *context, const char *prefix, const char *operands)
 	params.Height = n[2];
 	output_params(&params, &n[3]);
 	params.ColorSpace = n[14];
+	params.HaveSourceRect = model.have_source;
+	params.SourceRect = model.source;
+	model.have_source = FALSE;
 	params.SigTask = FindTask(NULL);
 	params.SigMask = TEST_SIGNAL << place;
 	model.sessions[place] = session_open(base, &params, &error);
@@ -174,7 +232,7 @@ static BOOL import(struct PispBase *base, const char *prefix, const char *operan
 	char key[LOGIC_KEY_TEXT];
 	if (session == NULL || operands == NULL || (strcmp(operands, "far") != 0 && !logic_numbers(operands, &offset, 1)))
 		return FALSE;
-	u32 bytes = side == VCS_Input ? session->plan.in_bytes : session->plan.out_bytes;
+	u32 bytes = side == VCS_Input ? session->plan.input.size : session->plan.out_bytes;
 	u8 *buffer = strcmp(operands, "far") == 0 ? FAR_ADDRESS : (u8 *)dma_alloc(base->pool, 128, bytes + 128u) + offset;
 	struct VCFrame *frame = session_import_frame(session, side, buffer);
 	struct pisp_frame *slots = side == VCS_Input ? session->inputs : session->outputs;
@@ -261,6 +319,26 @@ static BOOL step_done(void *context, const char *prefix, const char *operands)
 	mmio_write32(model.done & PISP_BATCH_DONE_MASK, model.regs + PISP_REG_BATCH_STATUS);
 	mmio_write32(0, model.regs + PISP_REG_CONTROL);
 	return operands == NULL;
+}
+
+/**
+ * step_hang() - The block's job never ends: its status register says that it runs.
+ * @context:  the library base
+ * @prefix:   the step's prefix
+ * @operands: 0 if an abort stops the job, 1 if nothing does
+ *
+ * Return: FALSE without a number.
+ */
+static BOOL step_hang(void *context, const char *prefix, const char *operands)
+{
+	ULONG stuck;
+	(void)context;
+	(void)prefix;
+	if (operands == NULL || !logic_numbers(operands, &stuck, 1))
+		return FALSE;
+	model.abortable = stuck == 0;
+	mmio_write32(PISP_STATUS_ACTIVE, model.regs + PISP_REG_STATUS);
+	return TRUE;
 }
 
 /**
@@ -498,7 +576,9 @@ static void print_state(const void *context, const char *prefix)
 	logic_print_number(prefix, ".sessions", base->session_count);
 	logic_print_number(prefix, ".jobs", base->jobs);
 	logic_print_number(prefix, ".jobs_failed", base->jobs_failed);
-	logic_print_number(prefix, ".jobs_late", base->late_jobs);
+	logic_print_number(prefix, ".jobs_late", base->jobs_late);
+	logic_print_flag(prefix, ".wedged", base->wedged);
+	logic_print_number(prefix, ".interrupts_on", mmio_read32(model.regs + PISP_REG_INTERRUPT_EN));
 	logic_print_number(prefix, ".held", logic_dma_held());
 	logic_print_number(prefix, ".cache_strays", logic_cache_strays());
 	logic_key(key, prefix, ".forbids");
@@ -520,7 +600,7 @@ static BOOL reaches(ULONG start, ULONG bytes)
 static const struct LogicStep steps[] = {{"chip", step_chip},       {"open", step_open},   {"use", step_use},         {"in", step_in},
                                          {"out", step_out},         {"send", step_send},   {"done", step_done},       {"time", step_time},
                                          {"service", step_service}, {"poll", step_poll},   {"release", step_release}, {"flush", step_flush},
-                                         {"attrs", step_attrs},     {"close", step_close}};
+                                         {"attrs", step_attrs},     {"close", step_close}, {"source", step_source},   {"hang", step_hang}};
 static const struct LogicProgram program = {"pispsession", steps, LOGIC_COUNT_OF(steps), print_state};
 
 /**
@@ -539,19 +619,18 @@ int main(int argc, char **argv)
 	struct ExecBase *SysBase = logic_exec();
 	base.SysBase = SysBase;
 	base.clock.count = &model.counter;
-	InitSemaphore(&base.life);
+	InitSemaphore(&base.lifecycle_lock);
 	InitSemaphore(&base.lock);
 	_NewMinList(&base.sessions);
 	logic_ram_block(&model.ram, RAM_BYTES);
 	logic_dma_exec(&(struct LogicDevice){NULL, reaches});
-	base.dma.sysBase = SysBase;
-	base.dma.count = 1;
-	base.dma.regions[0] = (struct dma_mem_region){(ULONG)model.ram.mh_Lower, (ULONG)model.ram.mh_Upper, &model.ram};
-	base.pool = dma_pool_create(&base.dma);
-	base.where.regs = model.regs;
-	base.where.windows[0] = (struct dt_dma_window){(u32)model.ram.mh_Lower, (u32)model.ram.mh_Upper, 0};
-	base.where.window_count = 1;
+	base.ram.sysBase = SysBase;
+	base.ram.count = 1;
+	base.ram.regions[0] = (struct dma_mem_region){(ULONG)model.ram.mh_Lower, (ULONG)model.ram.mh_Upper, &model.ram};
+	base.pool = dma_pool_create(&base.ram);
+	base.block.regs = model.regs;
+	base.block.window = (struct dt_dma_window){(u32)model.ram.mh_Lower, (u32)model.ram.mh_Upper, 0};
 	base.version = 0x02252701u;
-	base.found = base.probed = base.up = base.engine = TRUE;
+	base.block_found = base.probed = base.block_up = base.engine_running = TRUE;
 	return logic_main(&program, &base, argc, argv);
 }

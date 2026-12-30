@@ -32,6 +32,7 @@ add_executable(videocore_codec
     src/videocore_image.c
     src/videocore_gencmd.c
     ${VIDEOCODEC_SHARED_DIR}/image_info.c
+    ${VIDEOCODEC_SHARED_DIR}/picture_layout.c
     ${VIDEOCODEC_SHARED_DIR}/picture_place.c
 )
 target_compile_definitions(videocore_codec PRIVATE

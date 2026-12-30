@@ -34,8 +34,7 @@ or CM4. The Pi's VideoCore chip does the work and the 68k stays almost idle: a
 
 - A **Raspberry Pi 4 or CM4** on a PiStorm. (Pi 3 support is written but
   untested.)
-- **Emu68 newer than 1.1.0-beta.1**: the tagged releases do not have the `cma`
-  overlay yet.
+- **Emu68 26.0 or newer**: older releases do not have the `cma` overlay.
 - **`vchiq.device`**, the link to the VideoCore, from the
   [Emu68 driver stack](https://github.com/rondoval/emu68-driver-stack): its
   Install script puts it in `DEVS:`, with `VCHIQInfo`, which checks the link.
@@ -67,7 +66,8 @@ Install script.
 | File | Installed to |
 |---|---|
 | `videocodec.library` | `LIBS:` |
-| `videocore.codec` | `LIBS:videocodec/` |
+| `videocore.codec`, for the VideoCore | `LIBS:videocodec/` |
+| `pisp.codec`, for the Pi 5's image processor | `LIBS:videocodec/` |
 | `rpivid.codec`, the H.265 driver ([rpivid-codec](https://github.com/rondoval/rpivid-codec)) | `LIBS:videocodec/` |
 | `VCInfo` | `C:` |
 | `VCGrab` and its icon (if ticked) | `SYS:Tools/Commodities/` |
@@ -203,6 +203,11 @@ the line in `S:User-Startup` does that. Delete the line and reboot to go back.
   for its first picture, so a change between 4:3 and 16:9 stays stretched.
 - Two 1080p videos play smoothly in windows. Full screen beside a window keeps
   going, but most of its frames come late.
+- BT.2020 films (most 4K and HDR films) look pale: their wide colours and HDR
+  curve are not converted.
+- **On a Raspberry Pi 5** H.265 has a picture on 24- and 32-bit screens only, as
+  the image processor writes no 16-bit pixels. The older Pi 5 chip (BCM2712 C0)
+  is supported but untested.
 - If the VideoCore stops answering (a video freezes, a picture fails with
   error `-7`), press Ctrl-Amiga-Amiga. That restarts the Pi and the VideoCore
   with it; `C:Reboot` restarts only the 68k. A crash during a video or a
@@ -236,5 +241,5 @@ building and the hardware tests, and
 
 ## License
 
-BSD-3-Clause (see `LICENSE`). The codec driver follows Broadcom's BSD-3-Clause
-`userland`.
+BSD-3-Clause (see `LICENSE`). It contains code from Broadcom's `userland`, libvpx
+(both BSD-3-Clause) and Raspberry Pi's libpisp (BSD-2-Clause): see `NOTICE`.

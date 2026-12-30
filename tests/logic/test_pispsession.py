@@ -3,8 +3,8 @@
 takes, what the block is told for each picture, the order things come back in, and that nothing is left behind.
 
 The block is a model that does nothing by itself (tests/logic/pispsession.c): `done` is the test saying its job is
-over, `service` what the engine's task does when woken. A job the block never ends, and a reset, need a running clock
-and the real block: the hardware suite's."""
+over, `service` what the engine's task does when woken, `hang` a job that never ends. A reset needs the real block: the
+hardware suite's."""
 from __future__ import annotations
 
 import pytest
@@ -16,7 +16,7 @@ COL8, COL10, I420, NV12 = 11, 24, 1, 3
 BGRX32, BGR24, BGRA32 = 17, 6, 7
 KEY, END, NO_PICTURE = 1, 2, 4                     # VCFF_*
 END_OF_STREAM, ERROR = 2, 3                        # VCEV_*
-NOMEM, BADPARAM, BADSTATE, UNSUPPORTED = -1, -4, -5, -6
+NOMEM, BADPARAM, BADSTATE, UNSUPPORTED, TRANSPORT = -1, -4, -5, -6, -9
 QUEUE_AND_COPY = 3                                 # the control register's bits of a start
 JOB_LIMIT_US = 500_000
 
@@ -191,6 +191,45 @@ def test_a_job_whose_end_was_not_counted_is_found_at_its_time_limit(run):
     assert int(early["running"]) == 0
     assert (int(late["running"]), int(late["jobs_late"]), int(late["jobs_failed"])) == (-1, 1, 0)
     assert items(polled)[0] == "picture:0:1:0"
+
+
+@pytest.mark.parametrize("size, source, error", [
+    ((4096, 2304), None, 0),                                           # the largest picture the codec row names
+    ((2304, 4096), None, 0),                                           # another shape with as many pixels
+    ((4096, 2306), None, UNSUPPORTED),
+    ((8192, 2304), None, UNSUPPORTED),
+    ((65536, 65536), None, UNSUPPORTED),                               # more pixels than 32 bits count
+    ((4224, 2304), None, UNSUPPORTED),
+    ((4224, 2304), "0,0,4096,2304", 0),                                # a 4096-wide 10-bit film: its frames are whole columns
+])
+def test_a_picture_larger_than_the_codec_row_names_is_refused(run, size, source, error):
+    """The limit is on the pixels to convert, not on the frame they lie in."""
+    words = ([f"source={source}"] if source else []) + [opened(in_format=COL10, size=size, width=640, height=360)]
+    assert int(run(*words)[-1]["error"]) == error
+
+
+def test_a_job_that_hangs_is_stopped_and_only_its_session_fails(run):
+    """The block becomes idle after the abort: the next session's picture is converted."""
+    *_, waiting, stopped, polled, _, _, other = run(
+        opened(), "in=0", "send=0,1,0", opened(), "in=0", "send=0,2,0", "use=0", "hang=0", f"time={JOB_LIMIT_US + 1}",
+        "service", "poll", "done", "service", "use=1")
+    assert int(waiting["running"]) == 0
+    assert (stopped["failed"], stopped["wedged"], int(stopped["jobs_failed"]), int(stopped["interrupts_on"])) == ("yes", "no", 1, 1)
+    assert int(stopped["running"]) == 1                                  # the other session's job, started at once
+    assert f"event:{ERROR}:{TRANSPORT}:0" in items(polled)
+    assert (other["failed"], other["outputs"]) == ("no", "0/2/0/0/1")
+
+
+def test_a_block_that_does_not_stop_is_given_up(run):
+    """It may still write to its frames: every session fails, none can be opened, and no memory is freed."""
+    *_, wedged, first, _, second, late, refused, _, before, closed = run(
+        opened(), "in=0", "send=0,1,0", opened(), "in=0", "send=0,2,0", "use=0", "hang=1", f"time={JOB_LIMIT_US + 1}",
+        "service", "poll", "use=1", "poll", "service", opened(), "use=0", "service", "close")
+    assert (wedged["wedged"], int(wedged["running"]), int(wedged["jobs_failed"]), int(wedged["interrupts_on"])) == ("yes", -1, 1, 0)
+    assert all(f"event:{ERROR}:{TRANSPORT}:0" in items(step) for step in (first, second))
+    assert int(late["running"]) == -1                                    # the waiting picture is not started
+    assert int(refused["error"]) == TRANSPORT
+    assert int(closed["sessions"]) == int(before["sessions"]) - 1 and closed["held"] == before["held"]
 
 
 def test_a_close_leaves_nothing(run):

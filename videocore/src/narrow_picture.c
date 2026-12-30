@@ -18,8 +18,7 @@
 
 #include "narrow.h"
 
-#define COLUMN_BYTES 128u     /* one line of a column, in both formats */
-#define WIDE_SAMPLES 96u      /* 10-bit samples in one line of a column: 32 words of three */
+#define WIDE_SAMPLES COLUMN10_SAMPLES /* 10-bit samples in one line of a column: 32 words of three */
 #define WIDE_WORD_SAMPLES 3u  /* samples in a little-endian 32-bit word, first one lowest; the top two bits are unused */
 #define WIDE_SAMPLE_BITS 10u  /* bits in a sample */
 #define WIDE_DROPPED_BITS 2u  /* low bits dropped to make a sample 8 bits */

@@ -4,11 +4,13 @@ project(videocodec-library VERSION 0.9 LANGUAGES C ASM) # ASM: videocore.codec's
 # ${CMAKE_PROJECT_VERSION}) in its directory, the tools directly), the sources have no
 # number of their own and the SFDs carry none.  Bump it here only.
 
-# Three binaries and their tools:
+# Four binaries and their tools:
 #   videocodec/  videocodec.library  the public codec API, backend-agnostic (LIBS:),
 #                                    and the backend ABI every backend builds against
 #   videocore/   videocore.codec     the MMAL client on top of vchiq.device, the first
 #                                    backend: codecs, ISP (LIBS:videocodec/)
+#   pisp/        pisp.codec          the second backend, for the Raspberry Pi 5: its image
+#                                    processor as a converter (LIBS:videocodec/)
 #   datatype/    vcjpeg.datatype     a JPEG picture class on videocodec.library
 #                                    (SYS:Classes/DataTypes/, its descriptor VCJPEG in
 #                                    SYS:Storage/DataTypes/, added from S:User-Startup)
@@ -35,7 +37,8 @@ endif()
 
 # Sources built into more than one binary: a still picture's header (image_info.c),
 # for videocodec.library's VC_GetImageInfo(), videocore.codec's checks and
-# vcjpeg.datatype; the JPEG markers (jpeg.h).  A picture's place in an output frame and a
+# vcjpeg.datatype; the JPEG markers (jpeg.h).  The layout of a frame's planes
+# (picture_layout.c), for both backends.  A picture's place in an output frame and a
 # change of the output tags (picture_place.c), for the backends that convert and for
 # videocodec.library's chain.
 set(VIDEOCODEC_SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared)
@@ -71,6 +74,7 @@ set(VIDEOCODEC_MODULE_LINK_OPTIONS
 
 add_subdirectory(videocodec)
 add_subdirectory(videocore)
+add_subdirectory(pisp)
 add_subdirectory(datatype)
 add_subdirectory(tools)
 add_subdirectory(tests/swconv) # the suite's software converter: built, never installed

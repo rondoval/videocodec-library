@@ -18,7 +18,6 @@
 
 #include "narrow.h"
 
-#define COLUMN_BYTES 128u
 #define WIDE_SAMPLES 96u
 #define COLUMNS_MAX 16u
 #define LINES_MAX 12u

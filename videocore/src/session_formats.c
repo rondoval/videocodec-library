@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
- * session_formats.c - pixel formats, picture layout, video formats,
- * rectangles, and the translations between MMAL and the client: packet
- * flags, frame and packet descriptions.  Nothing here talks to the VPU.
+ * session_formats.c - video formats, and the translations between MMAL and
+ * the client: encodings, colour spaces, packet flags, frame and packet
+ * descriptions.  A picture's layout is shared/picture_layout.c's.  Nothing
+ * here talks to the VPU.
  */
 #include <memory.h>
 
@@ -10,28 +11,6 @@
 #include <session_internal.h>
 
 /* ---- pixel formats ---------------------------------------------------------------- */
-
-/**
- * format_is_planar() - Whether a format keeps luma and chroma in planes of their own.
- * @format: VCF_*
- *
- * Return: TRUE for I420, YV12 and NV12.
- */
-BOOL format_is_planar(ULONG format)
-{
-	return format == VCF_I420 || format == VCF_YV12 || format == VCF_NV12 || format == VCF_NV21 || format == VCF_I422;
-}
-
-/**
- * format_is_column() - Whether a format lays the picture out in 128-byte columns.
- * @format: VCF_*
- *
- * Return: TRUE for the column format.
- */
-BOOL format_is_column(ULONG format)
-{
-	return format == VCF_NV12_COL128 || format == VCF_NV12_10_COL128;
-}
 
 /**
  * format_is_yuv() - Whether a format holds luma and chroma, whatever its layout.
@@ -43,50 +22,6 @@ BOOL format_is_yuv(ULONG format)
 {
 	return format_is_planar(format) || format_is_column(format) || format == VCF_YUYV || format == VCF_UYVY || format == VCF_YVYU ||
 	       format == VCF_VYUY;
-}
-
-/**
- * format_bytes_per_pixel() - Bytes per pixel of a format's first plane.
- * @format: VCF_*
- *
- * Return: the bytes of a packed format, 1 for a planar one (its luma), 0 for
- * a format this backend does not know.
- */
-u32 format_bytes_per_pixel(ULONG format)
-{
-	switch (format)
-	{
-	case VCF_I420:
-	case VCF_YV12:
-	case VCF_NV12:
-	case VCF_NV21:
-	case VCF_I422:
-	case VCF_NV12_COL128:
-	case VCF_NV12_10_COL128:
-	case VCF_CLUT8:
-		return 1;
-	case VCF_RGB16:
-	case VCF_RGB16BE:
-	case VCF_RGB15:
-	case VCF_RGB15BE:
-	case VCF_YUYV:
-	case VCF_UYVY:
-	case VCF_YVYU:
-	case VCF_VYUY:
-		return 2;
-	case VCF_RGB24:
-	case VCF_BGR24:
-		return 3;
-	case VCF_BGRA32:
-	case VCF_RGBA32:
-	case VCF_RGBX32:
-	case VCF_BGRX32:
-	case VCF_ARGB32:
-	case VCF_ABGR32:
-		return 4;
-	default:
-		return 0;
-	}
 }
 
 /**
@@ -215,89 +150,6 @@ ULONG image_codec_encoding(ULONG codec)
 }
 
 /**
- * picture_geometry() - A picture's layout in its buffer.
- * @format:   VCF_*
- * @width:    pixels per row of the buffer (not of the visible picture)
- * @height:   rows
- * @pitch:    bytes per row, 0 for the natural one
- * @geometry: where the layout goes
- *
- * Planar pictures take the VPU's alignment: rows of a multiple of 32 pixels,
- * a multiple of 16 of them; NV12 and NV21 keep their chroma right after their
- * own rows, as a camera sends them and the header promises, in and out.  A packed picture's pitch is
- * whole pixels: an MMAL format has no stride, the VPU works it out from the
- * width.  A column picture's pitch is one column's bytes: 128 times its
- * rows, the luma rows (a multiple of 16, as the VPU reads them) and half as
- * many chroma rows.
- *
- * Return: TRUE, FALSE for an unknown format, an empty picture, or a pitch too
- * small for the width or not of whole pixels.
- */
-BOOL picture_geometry(ULONG format, u32 width, u32 height, u32 pitch, struct vc_geometry *geometry)
-{
-	u32 bytes_per_pixel = format_bytes_per_pixel(format);
-	if (bytes_per_pixel == 0 || width == 0 || height == 0)
-		return FALSE;
-	memset(geometry, 0, sizeof(*geometry));
-	if (format_is_column(format))
-	{
-		u32 rows = ALIGN_UP(height, 16u);
-		u32 column_bytes = pitch != 0 ? pitch : COLUMN_BYTES * (rows + rows / 2u);
-		u32 samples = format == VCF_NV12_10_COL128 ? COLUMN10_SAMPLES : COLUMN_BYTES; /* a column row's samples */
-		u32 columns = (width + samples - 1u) / samples;
-		if (column_bytes < COLUMN_BYTES * (rows + rows / 2u) || column_bytes % COLUMN_BYTES != 0)
-			return FALSE;
-		geometry->planes = 2;
-		geometry->width = columns * samples;
-		geometry->height = rows;
-		geometry->pitch[0] = geometry->pitch[1] = column_bytes;
-		geometry->offset[1] = COLUMN_BYTES * rows;
-		geometry->size = columns * column_bytes;
-		return TRUE;
-	}
-	if (format_is_planar(format))
-	{
-		BOOL pairs = format == VCF_NV12 || format == VCF_NV21;
-		u32 rows = pairs ? height : ALIGN_UP(height, 16u);
-		u32 row_bytes = pitch != 0 ? pitch : ALIGN_UP(width, 32u);
-		if (row_bytes < width || (row_bytes & 1u) != 0)
-			return FALSE;
-		u32 luma = row_bytes * rows;
-		geometry->width = row_bytes;
-		geometry->height = rows;
-		geometry->pitch[0] = row_bytes;
-		if (pairs)
-		{
-			geometry->planes = 2;
-			geometry->pitch[1] = row_bytes;
-			geometry->offset[1] = luma;
-			geometry->size = luma + row_bytes * (rows / 2u);
-		}
-		else
-		{
-			u32 chroma_rows = format == VCF_I422 ? rows : rows / 2u;
-			u32 chroma = (row_bytes / 2u) * chroma_rows;
-			BOOL v_first = format == VCF_YV12;
-			geometry->planes = 3;
-			geometry->pitch[1] = geometry->pitch[2] = row_bytes / 2u;
-			geometry->offset[1] = v_first ? luma + chroma : luma;
-			geometry->offset[2] = v_first ? luma : luma + chroma;
-			geometry->size = luma + 2u * chroma;
-		}
-		return TRUE;
-	}
-	u32 row_bytes = pitch != 0 ? pitch : width * bytes_per_pixel;
-	if (row_bytes < width * bytes_per_pixel || row_bytes % bytes_per_pixel != 0)
-		return FALSE;
-	geometry->planes = 1;
-	geometry->width = row_bytes / bytes_per_pixel;
-	geometry->height = height;
-	geometry->pitch[0] = row_bytes;
-	geometry->size = row_bytes * height;
-	return TRUE;
-}
-
-/**
  * format_crop_set() - The visible picture of a video format.
  * @format: the format
  * @crop:   the rectangle
@@ -337,23 +189,6 @@ void video_format_set(struct mmal_format *format, u32 encoding, u32 width, u32 h
 }
 
 /* ---- frames ---------------------------------------------------------------------- */
-
-/**
- * frame_set_layout() - Describe a frame's buffer to the client: size, planes, offsets, pitches.
- * @frame:    the client's frame
- * @geometry: the layout
- */
-static void frame_set_layout(struct VCFrame *frame, const struct vc_geometry *geometry)
-{
-	frame->Width = geometry->width;
-	frame->Height = geometry->height;
-	frame->Planes = geometry->planes;
-	for (u32 i = 0; i < 3; i++)
-	{
-		frame->Offset[i] = geometry->offset[i];
-		frame->Pitch[i] = geometry->pitch[i];
-	}
-}
 
 /**
  * frame_set_geometry() - Describe a frame object to the client: format, layout, visible picture.

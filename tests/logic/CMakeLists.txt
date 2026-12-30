@@ -28,6 +28,7 @@ emu68_logic_program(LogicPispJob
         ${PROJECT_SOURCE_DIR}/pisp/src/job_build.c
         ${PROJECT_SOURCE_DIR}/pisp/src/job_tables.c
         ${PROJECT_SOURCE_DIR}/pisp/src/job_tiles.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_records.c
     INCLUDES ${PROJECT_SOURCE_DIR}/pisp/include
     LIBRARIES videocodec_headers
     OPTIONS ${LOGIC_OPTIONS})
@@ -39,6 +40,7 @@ emu68_logic_program(LogicPispHw
         ${PROJECT_SOURCE_DIR}/pisp/src/job_build.c
         ${PROJECT_SOURCE_DIR}/pisp/src/job_tables.c
         ${PROJECT_SOURCE_DIR}/pisp/src/job_tiles.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_records.c
     INCLUDES ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/pisp/include ${VIDEOCODEC_SHARED_DIR}/include
     LIBRARIES videocodec_headers
     OPTIONS ${LOGIC_OPTIONS})
@@ -54,6 +56,8 @@ emu68_logic_program(LogicPispSession
         ${PROJECT_SOURCE_DIR}/pisp/src/job_build.c
         ${PROJECT_SOURCE_DIR}/pisp/src/job_tables.c
         ${PROJECT_SOURCE_DIR}/pisp/src/job_tiles.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_records.c
+        ${VIDEOCODEC_SHARED_DIR}/picture_layout.c
         ${VIDEOCODEC_SHARED_DIR}/picture_place.c
     INCLUDES ${PROJECT_SOURCE_DIR}/pisp/include ${VIDEOCODEC_SHARED_DIR}/include
     LIBRARIES videocodec_headers

@@ -6,7 +6,7 @@
  *   videocore_session.c  the core: open and close, imports, sends and
  *                        releases, the poll and its events; it knows no kind
  *   session_objects.c    objects and sets: memory, attaching, sending; components opened and run; the input pictures
- *   session_formats.c    pixel formats, picture layout, rectangles, MMAL <-> client translation
+ *   session_formats.c    video formats, MMAL <-> client translation (a picture's layout: shared/picture_layout.c)
  *   session_isp.c        the ISP: the output shape, its output side, the tunnel, geometry changes; the converter kind
  *   session_decoder.c    the decoder kind: ril.video_decode, native or tunnelled; the shape machinery the still shares
  *   session_still.c      the still kind: the image decoder's pipeline, one picture a session (the image calls' only)
@@ -44,6 +44,7 @@
 #ifndef SESSION_INTERNAL_H
 #define SESSION_INTERNAL_H
 
+#include <picture_layout.h>
 #include <picture_place.h>
 #include <exec/types.h>
 #include <exec/lists.h>
@@ -79,16 +80,6 @@ enum output_state
 	OUTPUT_START_PENDING,  /* the output starts at the next poll (after the stream's shape or a geometry change, so the client could set up its frames first) */
 	OUTPUT_RUNNING,        /* the output set is attached to the running output port: releases go straight to the VPU */
 	OUTPUT_CHANGE_WAITING, /* a new shape waits for the client's frames of the old one (session->format_change) */
-};
-
-/* A picture's layout in a buffer */
-struct vc_geometry
-{
-	u32 planes;        /* 1 for a packed format, 3 for a planar one (Y, U, V) */
-	u32 offset[3];     /* each plane's start in the buffer */
-	u32 pitch[3];      /* each plane's bytes per row */
-	u32 width, height; /* the buffer: pixels per row, rows */
-	u32 size;          /* bytes of the whole picture */
 };
 
 /* One frame or packet of a side */
@@ -270,16 +261,9 @@ void session_fail(struct vc_session *session, LONG error, const char *what);
 /* Flush ports in order (NULL entries skipped) until one fails: a kind's flush */
 LONG ports_flush(struct vc_session *session, struct mmal_port *const *ports, u32 count);
 
-/* session_formats.c: pixel formats, picture layouts, rectangles, MMAL <-> client */
-/* Whether a VCF_* format keeps luma and chroma in planes of their own */
-BOOL format_is_planar(ULONG format);
-#define COLUMN_BYTES 128u /* a column format's column: bytes per row of it */
-#define COLUMN10_SAMPLES 96u /* the 10-bit column format's samples per 128-byte column row: three in 32 bits */
-BOOL format_is_column(ULONG format);
+/* session_formats.c: video formats, MMAL <-> client */
 /* Whether a VCF_* format holds luma and chroma, whatever its layout */
 BOOL format_is_yuv(ULONG format);
-/* Bytes per pixel of a VCF_* format's first plane, 1 for a planar one; 0 for an unknown format */
-u32 format_bytes_per_pixel(ULONG format);
 /* The MMAL encoding of a VCF_* pixel format; 0 for none */
 ULONG format_encoding(ULONG format);
 u32 color_space_mmal(ULONG space);
@@ -287,8 +271,6 @@ u32 color_space_mmal(ULONG space);
 ULONG video_codec_encoding(ULONG codec);
 /* The encoding ril.image_decode's input takes for a VCC_* still picture's codec; 0 for none */
 ULONG image_codec_encoding(ULONG codec);
-/* A picture's layout in its buffer: planes, offsets, pitches, size; FALSE if it cannot be laid out */
-BOOL picture_geometry(ULONG format, u32 width, u32 height, u32 pitch, struct vc_geometry *geometry);
 /* Fill a video format: the encoding, the buffer's size, the visible picture, the frame rate */
 void video_format_set(struct mmal_format *format, u32 encoding, u32 width, u32 height, const struct VCRect *crop,
                       const struct VCRational *rate);

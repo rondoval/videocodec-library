@@ -11,12 +11,15 @@
  * a model of the firmware's clock: it reports the clock on only when it is
  * switched on and not at its lowest rate, as a Pi 5's does.
  *
+ *     ram=<start>,<end>
+ *                     the Fast RAM that Exec has; before tree=
  *     tree=<file>     serve the blob and look for the block as LibInit() does
  *     version=<n>     the block's version register
  *     iommu=<n>       the IOMMU's first register
  *     mailbox=<mode>,<rate>,<state>
  *                     the clock as found, and how the firmware behaves: 0 as a Pi 5's, 1 it answers nothing,
- *                     2 it keeps the rate it has, 3 it has no such clock, 4 there is no mailbox.resource
+ *                     2 it keeps the rate it has, 3 it has no such clock, 4 there is no mailbox.resource,
+ *                     5 it is mailbox.resource 1.2, without the calls of 1.3
  *     held=<0|1>      another driver holds the block's claim
  *     up, down        pisp_hw_up(), pisp_hw_down()
  *     rows            codec_count() and the row codec_query() answers
@@ -29,10 +32,17 @@
 #include <stdio.h>
 
 #define MODEL_REG_BYTES 0x4000u
+#define MODEL_RAM_START 0x08000000u /* the Fast RAM of a Pi 5 with 2 GB, roughly */
+#define MODEL_RAM_END 0x74000000u
 #define MODEL_RATE_LOWEST 500000000u /* what a Pi 5's firmware leaves the clock at */
 #define MODEL_RATE_HIGHEST 910000000u
-#define MAILBOX_SLOTS 16u
-#define LVO_RAW_COMMAND (-6)
+#define MAILBOX_SLOTS 14u
+/* mailbox.resource's calls about a clock (mailbox_lib.sfd) */
+#define LVO_SET_CLOCK_RATE (-24)
+#define LVO_GET_CLOCK_STATE (-30)
+#define LVO_SET_CLOCK_STATE (-36)
+#define LVO_GET_MAX_CLOCK_RATE (-78)
+#define LVO_GET_CONFIGURED_CLOCK_RATE (-84)
 #define CALL_MAILBOX LOGIC_CALL_PROGRAM
 
 enum mailbox_mode
@@ -42,6 +52,7 @@ enum mailbox_mode
 	MAILBOX_RATE_STUCK,
 	MAILBOX_NO_CLOCK,
 	MAILBOX_NONE,
+	MAILBOX_OLD,
 };
 
 static struct
@@ -51,7 +62,7 @@ static struct
 	ULONG mode;
 	ULONG rate;
 	ULONG on;
-	ULONG clock_id; /* the clock the last message named */
+	ULONG clock_id; /* the clock the last call named */
 	struct hw_claim other;
 	struct Library *mailbox;
 } model;
@@ -68,52 +79,124 @@ static u32 model_reg(u32 offset)
 }
 
 /**
- * model_clock() - The firmware's answer to one tag.
- * @tag:   the tag
- * @value: its value
+ * model_call() - Note a call to the mailbox.
+ * @name:     what the call does
+ * @clock_id: the clock it names
+ * @value:    the value it sets, 0 for a question
  *
- * Return: what the firmware gives back in the value's place.
+ * Return: FALSE if the firmware does not answer.
  */
-static ULONG model_clock(ULONG tag, ULONG value)
+static BOOL model_call(const char *name, ULONG clock_id, ULONG value)
 {
-	ULONG missing = model.mode == MAILBOX_NO_CLOCK ? CLOCK_STATE_MISSING : 0;
-	switch (tag)
-	{
-	case TAG_GET_CLOCK_RATE:
-		return model.rate;
-	case TAG_GET_MAX_CLOCK_RATE:
-		return MODEL_RATE_HIGHEST;
-	case TAG_SET_CLOCK_RATE:
-		if (model.mode != MAILBOX_RATE_STUCK)
-			model.rate = value;
-		return model.rate;
-	case TAG_SET_CLOCK_STATE:
-		model.on = value & CLOCK_STATE_ON;
-		/* fall through */
-	default:
-		return ((model.on != 0 && model.rate != MODEL_RATE_LOWEST) ? CLOCK_STATE_ON : 0) | missing;
-	}
+	logic_record(CALL_MAILBOX, (APTR)name, value);
+	if (model.mode == MAILBOX_DEAF)
+		return FALSE;
+	model.clock_id = clock_id;
+	return TRUE;
 }
 
 /**
- * stub_raw_command() - MB_RawCommand(): the model's firmware answers one tag about a clock.
- * @command: the message
+ * model_state() - The clock's state as the firmware reports it.
+ *
+ * Return: the state's bits.
  */
-static void stub_raw_command(ULONG *command asm("a0"))
+static ULONG model_state(void)
 {
-	logic_record(CALL_MAILBOX, (APTR)command[2], command[6]);
-	if (model.mode == MAILBOX_DEAF)
-	{
-		command[0] = MAILBOX_FAILED;
-		return;
-	}
-	model.clock_id = command[5];
-	command[6] = model_clock(command[2], command[6]);
-	command[1] = MAILBOX_ANSWERED;
-	command[4] |= MAILBOX_ANSWERED;
+	const ULONG missing = model.mode == MAILBOX_NO_CLOCK ? CLOCK_STATE_MISSING : 0;
+	return ((model.on != 0 && model.rate != MODEL_RATE_LOWEST) ? CLOCK_STATE_ON : 0) | missing;
 }
 
-static const struct FakeFunction mailbox_functions[] = {{LVO_RAW_COMMAND, (APTR)stub_raw_command}};
+/**
+ * stub_get_configured_clock_rate() - MB_GetConfiguredClockRate().
+ * @clock_id: the clock
+ *
+ * Return: the rate that is set, or MB_FAILED.
+ */
+static ULONG stub_get_configured_clock_rate(ULONG clock_id asm("d0"))
+{
+	return model_call("get_rate", clock_id, 0) ? model.rate : MB_FAILED;
+}
+
+/**
+ * stub_get_max_clock_rate() - MB_GetMaxClockRate().
+ * @clock_id: the clock
+ *
+ * Return: the highest rate, or MB_FAILED.
+ */
+static ULONG stub_get_max_clock_rate(ULONG clock_id asm("d0"))
+{
+	return model_call("get_max", clock_id, 0) ? MODEL_RATE_HIGHEST : MB_FAILED;
+}
+
+/**
+ * stub_set_clock_rate() - MB_SetClockRate().
+ * @clock_id: the clock
+ * @rate:     the rate
+ *
+ * Return: the rate that is set now, or MB_FAILED.
+ */
+static ULONG stub_set_clock_rate(ULONG clock_id asm("d0"), ULONG rate asm("d1"))
+{
+	if (!model_call("set_rate", clock_id, rate))
+		return MB_FAILED;
+	if (model.mode != MAILBOX_RATE_STUCK)
+		model.rate = rate;
+	return model.rate;
+}
+
+/**
+ * stub_get_clock_state() - MB_GetClockState().
+ * @clock_id: the clock
+ *
+ * Return: the state, or MB_FAILED.
+ */
+static ULONG stub_get_clock_state(ULONG clock_id asm("d0"))
+{
+	return model_call("get_state", clock_id, 0) ? model_state() : MB_FAILED;
+}
+
+/**
+ * stub_set_clock_state() - MB_SetClockState().
+ * @clock_id: the clock
+ * @state:    the state
+ *
+ * Return: the state now, or MB_FAILED.
+ */
+static ULONG stub_set_clock_state(ULONG clock_id asm("d0"), ULONG state asm("d1"))
+{
+	if (!model_call("set_state", clock_id, state))
+		return MB_FAILED;
+	model.on = state & CLOCK_STATE_ON;
+	return model_state();
+}
+
+static const struct FakeFunction mailbox_functions[] = {
+    {LVO_SET_CLOCK_RATE, (APTR)stub_set_clock_rate},
+    {LVO_GET_CLOCK_STATE, (APTR)stub_get_clock_state},
+    {LVO_SET_CLOCK_STATE, (APTR)stub_set_clock_state},
+    {LVO_GET_MAX_CLOCK_RATE, (APTR)stub_get_max_clock_rate},
+    {LVO_GET_CONFIGURED_CLOCK_RATE, (APTR)stub_get_configured_clock_rate},
+};
+
+/**
+ * step_ram() - Say which Fast RAM Exec has: one block.
+ * @context:  the library base
+ * @prefix:   the step's prefix
+ * @operands: start, end
+ *
+ * Return: FALSE without two numbers.
+ */
+static BOOL step_ram(void *context, const char *prefix, const char *operands)
+{
+	struct PispBase *base = context;
+	ULONG values[2];
+	(void)prefix;
+	if (operands == NULL || !logic_numbers(operands, values, LOGIC_COUNT_OF(values)))
+		return FALSE;
+	base->ram.regions[0].start = values[0];
+	base->ram.regions[0].end = values[1];
+	return TRUE;
+}
 
 /**
  * step_tree() - Serve a blob and look for the block in it; the model takes the place of what was found.
@@ -126,37 +209,37 @@ static const struct FakeFunction mailbox_functions[] = {{LVO_RAW_COMMAND, (APTR)
 static BOOL step_tree(void *context, const char *prefix, const char *operands)
 {
 	struct PispBase *base = context;
-	struct pisp_where *where = &base->where;
+	struct pisp_block *block = &base->block;
 	char key[LOGIC_KEY_TEXT];
 	base->DeviceTreeBase = operands != NULL ? logic_devicetree_file(operands) : NULL;
 	if (base->DeviceTreeBase == NULL)
 		return FALSE;
 	/* the fake exec knows one resource: from here on the mailbox, the tree is used through its base */
 	logic_resource("mailbox.resource", model.mode == MAILBOX_NONE ? NULL : model.mailbox);
-	base->found = pisp_locate(base->DeviceTreeBase, where);
-	logic_print_flag(prefix, ".found", base->found);
-	if (!base->found)
+	base->block_found = pisp_locate(base->DeviceTreeBase, &base->ram, block);
+	logic_print_flag(prefix, ".found", base->block_found);
+	if (!base->block_found)
 		return TRUE;
 	logic_key(key, prefix, ".regs");
-	kv_hex(key, (ULONG)where->regs);
+	kv_hex(key, (ULONG)block->regs);
 	logic_key(key, prefix, ".iommu");
-	kv_hex(key, (ULONG)where->iommu);
-	logic_print_flag(prefix, ".translated", where->translated);
-	logic_print_number(prefix, ".clock", where->clock_id);
-	logic_print_number(prefix, ".interrupt_cells", where->interrupt.cells);
-	logic_print_number(prefix, ".interrupt", where->interrupt.cells > 1 ? be32(where->interrupt.specifier[1]) : 0);
-	logic_print_number(prefix, ".windows", where->window_count);
+	kv_hex(key, (ULONG)block->iommu);
+	logic_print_flag(prefix, ".translated", block->has_iommu);
+	logic_print_number(prefix, ".clock", block->clock_id);
+	logic_print_number(prefix, ".interrupt_cells", block->interrupt.cells);
+	logic_print_number(prefix, ".interrupt", block->interrupt.cells > 1 ? be32(block->interrupt.specifier[1]) : 0);
+	logic_print_number(prefix, ".ram_blocks", base->ram.count);
 	logic_key(key, prefix, ".window_start");
-	kv_hex(key, where->windows[0].start);
+	kv_hex(key, block->window.start);
 	logic_key(key, prefix, ".window_end");
-	kv_hex(key, where->windows[0].end);
-	logic_print_text(prefix, ".name", where->name);
-	logic_print_flag(prefix, ".reaches_ram", pisp_hw_reaches(where, (APTR)(where->windows[0].start + 4096u), 4096u));
-	logic_print_flag(prefix, ".reaches_registers", pisp_hw_reaches(where, where->regs, 4u));
-	logic_print_flag(prefix, ".reaches_past_end", pisp_hw_reaches(where, (APTR)(where->windows[0].end - 4096u), 8192u));
-	where->regs = model.regs;
-	if (where->iommu != NULL)
-		where->iommu = model.iommu;
+	kv_hex(key, block->window.end);
+	logic_print_text(prefix, ".name", block->name);
+	logic_print_flag(prefix, ".reaches_ram", pisp_hw_reaches(block, (APTR)(block->window.start + 4096u), 4096u));
+	logic_print_flag(prefix, ".reaches_registers", pisp_hw_reaches(block, block->regs, 4u));
+	logic_print_flag(prefix, ".reaches_past_end", pisp_hw_reaches(block, (APTR)(block->window.end - 4096u), 8192u));
+	block->regs = model.regs;
+	if (block->iommu != NULL)
+		block->iommu = model.iommu;
 	return TRUE;
 }
 
@@ -216,6 +299,7 @@ static BOOL step_mailbox(void *context, const char *prefix, const char *operands
 	model.mode = values[0];
 	model.rate = values[1];
 	model.on = values[2];
+	model.mailbox->lib_Revision = model.mode == MAILBOX_OLD ? MAILBOX_REVISION - 1 : MAILBOX_REVISION;
 	logic_resource("mailbox.resource", model.mode == MAILBOX_NONE ? NULL : model.mailbox);
 	return TRUE;
 }
@@ -235,7 +319,7 @@ static BOOL step_held(void *context, const char *prefix, const char *operands)
 	if (operands == NULL || !logic_numbers(operands, &held, 1))
 		return FALSE;
 	if (held != 0)
-		logic_print_flag(prefix, ".taken", hw_claim_take(base->SysBase, &model.other, (CONST_STRPTR)base->where.name));
+		logic_print_flag(prefix, ".taken", hw_claim_take(base->SysBase, &model.other, (CONST_STRPTR)base->block.name));
 	else
 		hw_claim_release(base->SysBase, &model.other);
 	return TRUE;
@@ -306,20 +390,18 @@ static BOOL step_rows(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * call_name() - Name a call to the model's firmware: the tag, and its value as a number.
+ * call_name() - Name a call to the model's mailbox, and its value as a number.
  * @call:  the call
  * @value: gets the value as text
  *
- * Return: "tag_<hex>", or NULL for another kind.
+ * Return: the name, or NULL for another kind.
  */
 static const char *call_name(const struct LogicCall *call, char *value)
 {
-	static char name[24];
 	if (call->kind != CALL_MAILBOX)
 		return NULL;
-	snprintf(name, sizeof(name), "tag_%08lx", (ULONG)call->target);
 	snprintf(value, LOGIC_VALUE_TEXT, "%lu", call->value);
-	return name;
+	return call->target;
 }
 
 /**
@@ -331,7 +413,7 @@ static void print_state(const void *context, const char *prefix)
 {
 	const struct PispBase *base = context;
 	char key[LOGIC_KEY_TEXT];
-	logic_print_flag(prefix, ".up", base->up);
+	logic_print_flag(prefix, ".up", base->block_up);
 	logic_print_flag(prefix, ".claimed", base->claim.hc_Name[0] != 0);
 	logic_key(key, prefix, ".known_version");
 	kv_hex(key, base->version);
@@ -352,8 +434,9 @@ static void print_state(const void *context, const char *prefix)
 	kv_num(key, logic_semaphores());
 }
 
-static const struct LogicStep steps[] = {{"tree", step_tree},       {"version", step_version}, {"iommu", step_iommu}, {"mailbox", step_mailbox},
-                                         {"held", step_held},       {"up", step_up},           {"down", step_down},   {"rows", step_rows}};
+static const struct LogicStep steps[] = {{"ram", step_ram},         {"tree", step_tree}, {"version", step_version},
+                                         {"iommu", step_iommu},     {"mailbox", step_mailbox}, {"held", step_held},
+                                         {"up", step_up},           {"down", step_down}, {"rows", step_rows}};
 static const struct LogicProgram program = {"pisphw", steps, LOGIC_COUNT_OF(steps), print_state};
 
 /**
@@ -373,8 +456,13 @@ int main(int argc, char **argv)
 	base.SysBase = logic_exec();
 	base.clock.count = &counter;
 	InitSemaphore(&base.lock);
+	base.ram.sysBase = base.SysBase;
+	base.ram.count = 1;
+	base.ram.regions[0] = (struct dma_mem_region){MODEL_RAM_START, MODEL_RAM_END, NULL};
 	model.mailbox = fake_library_create("mailbox.resource", MAILBOX_SLOTS, sizeof(struct Library), NULL, mailbox_functions,
 	                                    LOGIC_COUNT_OF(mailbox_functions));
+	model.mailbox->lib_Version = MAILBOX_VERSION;
+	model.mailbox->lib_Revision = MAILBOX_REVISION;
 	logic_resource("mailbox.resource", model.mailbox);
 	model.rate = MODEL_RATE_LOWEST;
 	mmio_write32(0x02252701u, model.regs + PISP_REG_VERSION);

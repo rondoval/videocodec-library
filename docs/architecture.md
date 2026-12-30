@@ -1,11 +1,14 @@
 # videocodec-library: architecture
 
-How AmigaOS on a PiStorm reaches the Raspberry Pi's video hardware through one
-codec API, why the libraries are built the way they are, and the firmware
-behaviour the design rests on. This document stays at the level of components,
-tasks, ownership and data paths; the source files carry the rest. The API is in
-[developer-guide.md](../developer-guide.md), the firmware's measured behaviour
-in [firmware-facts.md](firmware-facts.md).
+How AmigaOS on a PiStorm uses the Raspberry Pi's video hardware through one
+codec API, and why the libraries are built the way they are. This document
+describes components, tasks, ownership and data paths. Three other places have
+the rest:
+
+* the API and the tools: [developer-guide.md](../developer-guide.md);
+* what the hardware and its firmware do, with every measured number:
+  [firmware-facts.md](firmware-facts.md);
+* the details of the code: the comments in the source files.
 
 ---
 
@@ -19,105 +22,90 @@ flowchart TD
     lib["videocodec.library"]
     codec["videocore.codec"]
     rpivid["rpivid.codec"]
-    dev["vchiq.device (the Emu68 driver stack's)"]
-    vpu["VideoCore VPU firmware"]
+    pisp["pisp.codec"]
+    dev["vchiq.device"]
+    vpu["VideoCore firmware"]
     hevc["HEVC block"]
+    be["PiSP Back End (Pi 5)"]
 
     prog -->|"VC_* calls"| lib
     pic -->|"datatypes"| dt
     dt -->|"VC_DecodeImage()"| lib
     lib -->|"VCB_* calls"| codec
     lib -->|"VCB_* calls"| rpivid
+    lib -->|"VCB_* calls"| pisp
     codec -->|"Exec I/O: mmal, SMEM, GCMD"| dev
     dev -->|"shared memory, doorbell, interrupt"| vpu
     rpivid -->|"registers, interrupt"| hevc
+    pisp -->|"registers, interrupt"| be
 ```
 
 | Binary | Installed in | What it is |
 |---|---|---|
-| `videocodec.library` | `LIBS:` | What programs open: sessions (decoder, encoder, converter) driven by poll items, and three blocking image calls. Knows no hardware. |
-| `videocore.codec` | `LIBS:videocodec/` | The first backend: an MMAL client that drives the VPU's components and imports the Amiga's memory into the VPU, so that the hardware works in it directly. |
-| `vcjpeg.datatype` | `SYS:Classes/DataTypes/` | A `picture.datatype` subclass that decodes JPEGs on the VPU and hands the rest to the system's class (section 6). |
+| `videocodec.library` | `LIBS:` | The library programs open. It offers sessions (decoder, encoder, converter) and three blocking image calls, and knows no hardware. |
+| `videocore.codec` | `LIBS:videocodec/` | The backend for the VideoCore firmware's codecs, on a Pi 4 or CM4 (section 5). |
+| `pisp.codec` | `LIBS:videocodec/` | The backend for the Raspberry Pi 5's image processor. It converts the H.265 decoder's pictures to RGB (section 9). |
+| `vcjpeg.datatype` | `SYS:Classes/DataTypes/` | A `picture.datatype` subclass that decodes large JPEGs on the VideoCore (section 6). |
 
-`vchiq.device`, the VCHIQ transport under `videocore.codec`, is the Emu68
-driver stack's (its repository `emu68-vchiq-driver`), and so is `VCHIQInfo`,
-which checks it. `rpivid.codec`, the H.265 backend on the HEVC block, is a
-repository of its own (`rpivid-codec`). Kinora builds and ships all three of
-this repository's binaries with `rpivid.codec`.
+Two components of the diagram are in other repositories. `vchiq.device`, the
+transport to the VideoCore, belongs to the Emu68 driver stack.
+`rpivid.codec` (`rpivid-codec`) is the backend for H.265.
 
-Each layer sees only the public header of the layer below, and the build
-enforces it: the frontend's target has no vchiq or MMAL include directory, and
-the backend gets the device's public header (from the toolchain image) alone.
+Each layer uses only the public header of the layer below, and the build
+enforces this: the frontend's target has no vchiq or MMAL include directory, and
+`videocore.codec` gets only the public header of `vchiq.device`.
 
 ---
 
-## 2. What the Raspberry Pi 4 offers
+## 2. The hardware
 
-* **The VideoCore VI VPU and its firmware.** It boots the ARM, keeps running
-  under Emu68, and hosts the codecs: H.264 decode and encode, JPEG and MJPEG,
-  the ISP (scaling and colour conversion). Clients talk MMAL (Multimedia
-  Abstraction Layer) over VCHIQ (VideoCore Host Interface Queue), a
-  shared-memory message transport, as Linux's `bcm2835-codec` and the
-  user-space `libmmal` do. In Raspberry Pi's words, "the block for H264 etc can
-  only be accessed via the VPU firmware". H.264 needs no licence key on the
-  Pi 4.
-* **The HEVC decoder block** ("rpivid", `0xFEB00000`): a register-programmed,
-  stateless engine, "not part of the VideoCore GPU". The host must parse the
-  H.265 bitstream and manage reference frames itself; `rpivid.codec` does.
-* **The HVS**, the display compositor. Emu68's RTG driver (`VideoCore.card`,
-  not ours) writes its display list directly and knows no YUV formats and no
-  overlay API, so decoded video ends up in an RTG bitmap (5.4).
-
-Not on the Pi 4: hardware MPEG-2, VC-1 or MPEG-4 ("permanently disabled"), any
-H.265 path through the firmware, and any access to Amiga Chip RAM (neither the
-VPU nor PiStorm DMA reaches it). Hardware video is an RTG feature.
-
-| Capability | Component | Status |
+| Hardware | Used for | Driven by |
 |---|---|---|
-| H.264 decode | `ril.video_decode` | bit exact against ffmpeg |
-| MJPEG decode | `ril.video_decode` | baseline only, one picture per packet; tested with single pictures |
-| Still pictures: JPEG, PNG, GIF, BMP, TGA, PPM | `ril.image_decode` behind `video_convert` | checked against Pillow (`tests/test_images.py`) |
-| Scale, crop, YUV to RGB | `ril.isp` | tested behind the decoder and on its own, as the converter |
-| H.264 encode | `ril.video_encode` | level 4.0 by default, no B frames (`tests/test_encoder.py`, `tests/test_vcgrab.py`) |
-| JPEG encode | `ril.image_encode` | checked by PSNR (`tests/test_images.py`) |
-| H.265 decode | rpivid block | `rpivid.codec` (`rpivid-codec`) |
+| The VideoCore and its firmware (Pi 4, CM4) | H.264 and MJPEG decoding, still pictures, H.264 and JPEG encoding, scaling and colour conversion | `videocore.codec`, with messages to the firmware |
+| The HEVC block (Pi 4, CM4, Pi 5) | H.265 decoding | `rpivid.codec`, through registers |
+| The PiSP Back End (Pi 5) | scaling and colour conversion | `pisp.codec`, through registers |
+
+The firmware's codecs are components with ports: `ril.video_decode`,
+`ril.image_decode`, `ril.video_encode`, `ril.image_encode`, and `ril.isp` for
+scaling and conversion. A client controls them with MMAL (Multimedia Abstraction
+Layer), a protocol of messages and data transfers, sent over VCHIQ (VideoCore
+Host Interface Queue).
+
+Two properties of the machine shape the whole design:
+
+* **Hardware video needs an RTG screen.** None of this hardware can access the
+  Amiga's Chip RAM.
+* **There is no video overlay.** The RTG driver has no layer for YUV pictures, so
+  every picture must be converted to RGB and end up in an RTG bitmap (5.4).
 
 ---
 
 ## 3. The link: vchiq.device
 
-`videocore.codec` reaches the VPU through `vchiq.device`, one service per
-`OpenDevice()`: `mmal` for the components, `SMEM` for imports (5.6), `GCMD`
-for gencmd. How the device keeps its connection is the driver stack's. What
-the codec relies on:
+`videocore.codec` opens `vchiq.device` once per service: `mmal` for the
+components, `SMEM` for shared memory (5.6), and `GCMD` for questions to the
+firmware, such as the free codec memory. It relies on these properties:
 
-* **Everything in shared memory is little-endian**, and the MMAL structures are
-  packed by hand: m68k gcc aligns 64-bit fields to 2 bytes, ARM to 8.
-* **Bulk payloads can live in ordinary Fast RAM** on the BCM2711: its firmware
-  uses 36-bit page lists and a DMA engine that sees all memory. They stay
-  cacheable, cleaned before a transmit and invalidated after a receive. Partial
-  cache lines at the ends of a receive go through the VPU's fragment pool, so
-  any alignment works. What the VPU addresses itself (an import, 5.6) is the
-  lowest 1 GiB, through the `0xC0000000` alias.
-* **Order is kept per service and direction**: a message and the bulk that
-  belongs to it are never separated, which MMAL depends on.
-* **The connection outlives an Amiga reset.** The VPU refuses a second init, so
-  the device keeps one session per VPU boot and quiesces it on both reset paths.
+* Everything in shared memory is little-endian, and the MMAL structures have the
+  ARM's alignment.
+* The data of a transfer (a "bulk") can be anywhere in Fast RAM, with any
+  alignment. Only memory that the VideoCore addresses itself must be in the
+  lowest GiB (5.6).
+* Messages and bulks of a service arrive in the order in which they were sent.
+* The connection survives a reset of the Amiga. The firmware accepts it only
+  once per start of the Pi, so the device keeps it.
 
-Closing a service does not destroy its components, so a guard that only closed
-the services would leave them running on the VPU. `videocore.codec` therefore
-installs a reset guard of its own while its service is open. Installed after the
-device's guard, it runs first. `ColdReboot()` reaches it in the caller's task,
-where it can wait for the VPU's replies, and every session's components are
-stopped while the link still works. It keeps the session locks until the reset,
-so that no client can start anything, and frees no client memory, as a client's
-task may still be writing there.
+**Resets.** Closing a service does not stop its components. If the Amiga were
+reset with a session running, the components would stay on the VideoCore and
+block the next connection. `videocore.codec` therefore has a reset guard of its
+own. It runs before the one of `vchiq.device` and stops the components of every
+session while the link still works. It keeps the session locks until the reset,
+so that no client can start anything. It frees no memory, because a client's task
+may still be writing to it.
 
-A keyboard reset can arrive in an interrupt, where this cannot run, but it
-restarts the Pi and the VPU with it. A Guru runs neither guard, so the components
-stay on the VPU until the next keyboard reset (firmware-facts.md, section 5).
-`tests/test_resets.py` covers the codec's part: nothing of a take or a playback
-stays on the VPU to spoil the next one.
+The guard needs a task, so it does not run for a reset that arrives in an
+interrupt. That is a keyboard reset, which restarts the Pi as well. A Guru
+runs no guard at all: the components then stay until the next keyboard reset.
 
 ---
 
@@ -126,15 +114,14 @@ stays on the VPU to spoil the next one.
 ### 4.1 Sessions and objects
 
 A session is a decoder (packets in, frames out), an encoder (frames in, packets
-out) or a converter (frames in, frames out). It is opened with a tag list and
-driven without blocking: the library signals the task named at open, and
-`VC_Poll()` hands over items. There are no callbacks; library code runs in the
-client's task only inside its calls.
+out) or a converter (frames in, frames out). It never blocks: the library signals
+the client's task, and `VC_Poll()` returns the next item. There are no callbacks,
+and library code runs in the client's task only during its calls.
 
-Each side of a session is a fixed set of objects: the library's own, or the
-client's memory imported (a screen bitmap, for instance). Nothing is copied:
-the client fills input objects in place, and the hardware writes output objects
-in place.
+Each side of a session has a fixed set of objects. Their memory belongs to the
+library or is imported from the client, for example a screen bitmap. No data is
+copied: the client fills the input objects, the hardware writes the output
+objects, and each object has one owner at a time.
 
 ```mermaid
 flowchart LR
@@ -148,108 +135,91 @@ flowchart LR
     end
 ```
 
-A decoder opened with an output format but no size (a player choosing its
-screen mode from the picture's size) reports the stream's shape as an event
-first; the client sets the geometry and imports its frames before its next
-poll, and conversion starts then.
+A client can open a decoder with an output format but no size, for example a
+player that chooses the screen mode from the size of the film. The session then
+reports the stream's shape first. The client sets the output geometry and imports
+its frames before its next poll, and the conversion starts.
 
-**The chain.** A decoder whose backend row does not write the output format
-the client asked for gets a converter behind it: the frontend looks for a
-converter row that reads one of the decoder's formats and writes the
-client's, opens the decoder with its native output, and when the stream's
-shape arrives opens the converter with that shape on its input and the
-client's format, size, place and aspect on its output. The decoder's frames
-(listed by the backend's `VCB_OutputFrame()`, ABI 1.1) become the converter's
-input frames by import before its first send, so no pixel is copied; the
-converter's output frames are the client's imported ones or the converter
-backend's own. The pump runs inside `VC_Poll()`, in the client's task: the
-decoder's frames go into the converter, the converter's returned input frames
-go back to the decoder, and the client gets the converter's frames and the
-decoder's packets, with one `VCEV_StreamInfo` carrying the converter's
-output. The decoder's end goes through the converter as a mark, so the
-client's `VCEV_EndOfStream` follows the last picture. A change of the
-stream's shape opens a new converter; the old one stays open while the client
-holds frames of it, and closes when the last comes back. This is how
-the H.265 backend's column frames (`VCF_NV12_COL128`, read by the ISP
-converter) reach a screen; the rule is general. `VC_QueryCodec()` reports
-what a chain would add to a decoder's row (`ChainOutputFormats`) by asking
-the same converter choice for each format, so a client can pick its format
-before the open and the open agrees with it.
+**The chain.** Not every decoder writes the format that the client asks for. The
+H.265 decoder, for example, writes only its own column format. The library then
+places a converter behind the decoder:
 
-A row holds for one bit depth (`BitDepth`, backend ABI 1.3), since a decoder's
-limits can depend on it: `rpivid.codec` has an H.265 row for 8 bits, up to 4K
-at 60 pictures a second, and one for 10 bits, up to 1920x1088 at 60. A player
-that has to choose before it opens anything, among the picture sizes of an HLS
-film for one, looks for a row that takes the codec, the depth and the size. A
-backend that does not say its depth takes 8 bits: the library writes that into
-its rows. The open itself goes by the codec alone, as the stream's depth is not
-known by then; the backend refuses a stream past its limits when its header
-arrives.
+```mermaid
+flowchart LR
+    pk["Client's packets"] --> dec["Decoder session"]
+    dec -->|"its frames, imported"| conv["Converter session"]
+    conv --> fr["Client's frames"]
+```
 
-Every structure the client sees starts with `Size` and grows only at its end.
+* The converter can come from another backend. It must read a format that the
+  decoder writes, and write the one that the client wants.
+* It is opened when the shape of the stream is known. The decoder's frames are
+  imported as its input, so nothing is copied.
+* The client sees one session. `VC_Poll()` passes the frames on, in the client's
+  task: from the decoder to the converter and, once read, back.
+* The end of the stream passes through the converter as well, so
+  `VCEV_EndOfStream` comes after the last picture.
+* When the stream changes its shape, a new converter is opened. The old one stays
+  open until the client has returned all its frames.
+* `VC_QueryCodec()` uses the same choice to report the formats that a chain adds
+  to a decoder (`ChainOutputFormats`). A client can therefore choose its format
+  before the open, and the open agrees.
+
+**Bit depth.** A row of the codec table is for one bit depth, because the limits
+and the output format of a decoder can depend on it. A player can use this to
+choose among several versions of a film before it opens one. The open itself does
+not know the depth of the stream yet: the backend refuses a stream past its limits
+when the header arrives. The exception is a client that asks for a column format
+by name. It gets the decoder that writes this format, without a converter, and a
+film of the other depth is refused.
+
+Every structure that a client sees starts with its size and grows only at its end.
 
 ### 4.2 Backends
 
-The frontend knows no hardware. A backend is an Exec library named
-`<name>.codec` in `LIBS:videocodec/`, the way Picasso96 loads `*.card` and AHI
-`*.audio`.
+A backend is an Exec library named `<name>.codec` in `LIBS:videocodec/`, just as
+Picasso96 loads `*.card` and AHI loads `*.audio`.
 
-* **Discovery.** At its first use by a Process (DOS cannot be called from a
-  plain Task), the frontend opens every `*.codec` file in the `videocodec`
-  drawer of every `LIBS:` directory and keeps those of this ABI's major version.
-  A Task opener gets `videocore.codec` by name, and the drawer is read at the
-  next Process. Backends stay open until the frontend's expunge.
-* **Choice.** Every row of a backend's codec table carries a priority (50 for
-  hardware, 0 for software, or anything else) and says what it serves, sessions
-  or image calls. It is per codec, so one backend can be hardware for H.264 and
-  software for MJPEG. Work goes to the highest row that serves it, ties by name,
-  unless the program names a backend with `VCA_Backend`. There is no end-user
-  override. Of those rows, one that takes the pictures asked for wins: a
-  converter or encoder must read the input format and a converter write the
-  output format (a decoder session gets a converter behind it instead), so a
-  software converter of lower priority serves the formats the VideoCore lacks
-  while the VideoCore keeps the rest. When no row takes them, the best row is
-  chosen all the same and its refusal says why. A row may serve one form of its codec only, named by its FourCC
-  (`Tag`): it then serves only sessions that name that form (`VCA_CodecTag`),
-  so a decoder of MS-MPEG4 v3 is not handed v2. The FourCCs players meet are
-  mapped to codecs once, in the library (`VC_CodecOfTag()`), not in each
-  player.
-* **The ABI** is stable and documented for third parties: register calls with
-  the base in A6, size-prefixed structures, functions appended only. The
-  frontend parses every tag list; a backend gets a parameter structure and never
-  sees a tag.
-* **Idle.** When the frontend's last opener closes it, each backend's
-  `VCB_Idle()` lets go of what it keeps between calls for speed. A program that
-  keeps the library open (a viewer, a datatype) keeps the gain; one that exits
-  releases everything. The closing task may wait for the hardware there; the
-  expunge must not, since Exec may run it from a low-memory handler.
+* **Discovery.** The library opens every `*.codec` file in the `videocodec` drawer
+  of every `LIBS:` directory, and keeps those with the major version of this ABI.
+  This needs DOS, so it happens at the first use by a Process. A plain Task gets
+  only `videocore.codec`, by name. Backends stay open until the library is
+  expunged.
+* **Choice.** Each row of a backend's codec table has a priority: 50 for hardware,
+  0 for software. The row with the highest priority is used, or the backend that
+  the program names. For converters and encoders, a row that handles the formats
+  asked for is preferred. A software converter can therefore add formats that the
+  hardware lacks. If no row handles them, the best row is used anyway, so that its
+  error says why. A row can also be limited to one form of a codec, given by its
+  FourCC.
+* **The ABI** is stable and documented for third parties: register calls,
+  structures that start with their size, and functions added only at the end. The
+  library parses all tags, so a backend receives a parameter structure.
+* **Idle.** When the last program closes the library, each backend releases what
+  it keeps between calls for speed. This may wait for the hardware, which an
+  expunge must not do, as Exec can run it when memory is low.
 
 ### 4.3 Image calls
 
-`VC_DecodeImage()`, `VC_EncodeImage()` and `VC_ConvertImage()` do one picture in
-one blocking call over the caller's buffers. The frontend only parses the tags,
-tells a still picture's codec from its bytes, and makes one `VCB_Image()` call.
-How a picture is made is the backend's: it depends on what the hardware writes,
-how it lays it out, and what it must never be handed. Still pictures are image
-calls only.
+`VC_DecodeImage()`, `VC_EncodeImage()` and `VC_ConvertImage()` process one picture
+in one blocking call, in the caller's buffers. The library recognises the picture's
+codec and makes one call to the backend. The backend decides how the picture is
+made, because that depends on what its hardware can write and what it must never
+receive. Still pictures are available only through these calls.
 
 ---
 
 ## 5. videocore.codec
 
-The MMAL client, ported from Broadcom's BSD `userland` and reduced to one
-library-owned instance, with the sessions built on it.
-
-Its codec table is empty on a machine whose device tree has no link to the VPU for
-`vchiq.device` to drive (`vpu_present()`; a Pi 5): `videocodec.library` then
-answers that no backend does the codec, instead of opening sessions that can only
-fail.
+The client for the VideoCore's codecs. On a machine whose device tree has no link
+to the VideoCore (a Pi 5) its codec table is empty. The library then reports that
+no backend supports the codec, instead of opening sessions that must fail.
 
 ### 5.1 Structure
 
 ```mermaid
 flowchart TD
-    vcb["VCB_* entry points"] --> image["Image calls"]
+    vcb["Backend ABI"] --> image["Image calls"]
     vcb --> core["Session core"]
     image --> core
     core --> kinds["Kinds: decoder, still, converter, encoder"]
@@ -261,269 +231,231 @@ flowchart TD
     link --> dev["vchiq.device"]
 ```
 
-* **The session core knows no kind.** It opens, closes, imports, sends, polls
-  and releases, and calls an operations table where the kinds differ. The still
-  kind serves the image calls only.
-* **Each object carries its own MMAL buffer header** over its memory, the
-  backend's DMA-reachable Fast RAM and the client's imported memory alike. A
-  side's objects are attached to its port when it starts. Buffers are the
-  caller's, like IORequests.
-* **The `mmal` service** opens with the first component or image call and stays
-  open past the last, until `VCB_Idle()`: an open and a close would cost each
-  image call about 5 ms. A clean teardown leaves the connection resumable.
+* **The session core is the same for all kinds.** It opens, closes, imports, sends,
+  polls and releases. Where the kinds differ, it calls a table of operations. The
+  still kind is used only by the image calls.
+* **Each object has its own MMAL buffer header,** both for the backend's memory and
+  for memory imported from the client. The objects of a side are attached to its
+  port when it starts. Like an IORequest, a buffer belongs to the caller.
+* **The `mmal` service stays open** from the first session or image call until the
+  backend becomes idle, because opening it for each call would be slow.
 
 ### 5.2 Tasks and locks
 
 | Task | Does |
 |---|---|
-| The caller's | Runs the `VCB_*` calls: sends a request, then sleeps until its reply has been handled |
-| The receive task | Keeps reads posted and handles every reply, returned buffer, event and finished bulk. Never waits for a request |
-| `vchiq.device`'s | Everything on the ring (the driver stack's) |
+| The client's | Runs the calls of the backend ABI. It sends a request and sleeps until the reply has been handled |
+| The receive task | Keeps read requests posted, and handles every reply, returned buffer, event and finished bulk. It never waits for a request |
 
 | Lock (in this order) | Held for | Why |
 |---|---|---|
-| `image_lock` | a whole `VCB_Image()` call | One picture on the VPU at a time: side by side each would see the codec heap before the others take theirs, the heap runs out, and a decoder that fails holding a picture can stop the firmware until a Pi restart |
-| `session_lock` | every other `VCB_*` call; each session call of an image call | Serialises sessions; an image call waits for its picture without it, so a video plays on beside a picture |
-| `mmal_lock` | inside the MMAL client, which may sleep with it released | The receive task works under it |
+| Image lock | a whole image call | One still picture at a time: several at once can use up the firmware's memory (section 7) |
+| Session lock | every other call | One call at a time works on the sessions. An image call waits for its picture without this lock, so a video plays on meanwhile |
+| MMAL lock | inside the MMAL client, which releases it while it sleeps | Shared with the receive task |
 
-* **The VPU pairs bulks in announcement order**, so every bulk it announces is
-  received, kept or not, the unwanted into a scratch page, and no receive
-  overtakes another. A message and its payload's bulk go out back to back.
-* **Nothing from the VPU is trusted.** Handles and cookies are only compared,
-  and a control reply matches its waiter by index and generation, so a late one
-  is dropped, never written into a dead stack.
-* **A lost VPU costs one timeout.** A reply that does not come in 3 s takes the
-  service as gone and every later call fails at once, so closing a session on a
-  VPU that stopped answering takes one timeout, not one per port and component
-  (half a minute for a player's session).
-* **Closing the service** waits for every request to come home; until they all
-  have, the receive task stays for them and the service cannot be reopened.
+* **Bulks are matched by their order.** Every bulk that the VideoCore announces is
+  therefore received, wanted or not, and none overtakes another. A message and the
+  bulk for it are sent directly one after the other.
+* **Nothing the VideoCore sends is trusted.** Handles are compared, never used as
+  addresses. A reply carries the number of its request, so one that arrives too
+  late is dropped.
+* **A VideoCore that stops answering costs one timeout.** After the first missing
+  reply all further calls fail at once. Closing a session then does not wait for
+  each port and component.
+* **Closing the service** waits until all requests have returned. Until then the
+  receive task stays, and the service cannot be opened again.
 
 ### 5.3 Decoder, converter, encoders
 
-The decoder is `ril.video_decode`. With the native I420 output its frames come
-to the host. With any other output (a pixel format, a size, a place in the
-frame) it is **tunnelled** into `ril.isp` inside the VPU, and only the ISP's
-RGB crosses to the host.
+**The decoder** delivers I420 frames directly. For any other output, the VideoCore
+connects it to its scaler and converter, the ISP. Such a connection inside the
+VideoCore is called a tunnel. Only the finished RGB picture reaches the client's
+memory.
 
 ```mermaid
 flowchart LR
     pk["Client's packets"] --> dec["ril.video_decode"]
     dec -->|"native I420"| fr["Client's frames"]
-    dec ==>|"opaque tunnel, inside the VPU"| isp["ril.isp"]
+    dec ==>|"tunnel"| isp["ril.isp"]
     isp -->|"RGB"| out["Client's frames or a screen bitmap"]
 ```
 
-* **The stream's shape** arrives as the decoder's FORMAT_CHANGED event, which a
-  token output buffer catches; the real frames, or the ISP, come then. A change
-  mid-stream remakes native frames once the client has returned them all.
-  Inside a running tunnel the host hears of none: the tunnel passes the
-  decoder's own opaque pictures, each describing itself, and the ISP follows.
-* **Tunnels are the VPU's business.** It enables and disables both ends on the
-  first action and refuses the second, so the client enables the input end and
-  reads the far end's state back, as libmmal does. The ISP's output runs with
-  its frames out before that.
-* **The converter** is `ril.isp` alone, pictures in and out. **The encoders** are
-  `ril.video_encode` (H.264) and `ril.image_encode` (JPEG).
-* **Colours.** The ISP has one conversion from YUV to RGB, full-range BT.601,
-  and no setting for another. It does take a matrix that it applies to the YUV
-  samples before that conversion, so wherever YUV becomes RGB the session
-  gives it the matrix that turns the pictures' YCbCr into full-range BT.601
-  YCbCr of the same colour (`isp_matrices` in `session_isp.c`, one per
-  `VCCS_*`). What the pictures hold is the session's: an H.264 stream's from
-  its SPS, since the decoder names no matrix for a full-range stream, guessed
-  from the rows where the stream says nothing; a JPEG's is full-range BT.601,
-  which needs no matrix; a converter's is what its client says. Behind another
-  backend's decoder the frontend passes the stream's colour space to the
-  converter it opens. A kept ISP remembers its matrix, so a session that needs
-  none switches it off.
-* **RGB into H.264** is the decoder's tunnel the other way round: for an input
-  other than I420, or a size of its own, the session tunnels `ril.isp` into
-  `ril.video_encode`, I420 between them, and the client sees one session. The
-  client's frame comes back when the ISP has taken it, so a full tunnel holds it
-  out, which is how a recorder learns the encoder is behind. The pictures between
-  the two are the VPU's own memory, two of them. Such a session has no flush: its
-  pictures in the tunnel would survive it, and a flush into a tunnel has ended
-  the VPU's service before.
+The decoder reports the shape of the stream with an event, and the output is set up
+only then. If the shape changes later, native frames are replaced once the client
+has returned them all. In a tunnel the ISP follows the change by itself, because
+the pictures in it describe themselves.
+
+**The converter** is the ISP alone, with pictures in and out.
+
+**The encoders** take pictures and deliver H.264 or JPEG. For RGB input or another
+size, the H.264 encoder gets the ISP in front of it, again through a tunnel:
 
 ```mermaid
 flowchart LR
     sc["Client's RGB frame, or a screen bitmap"] --> isp["ril.isp"]
-    isp ==>|"I420 tunnel, inside the VPU"| enc["ril.video_encode"]
+    isp ==>|"tunnel"| enc["ril.video_encode"]
     enc -->|"H.264"| pk["Client's packets"]
 ```
 
+The client gets its frame back when the ISP has read it. If the encoder is behind,
+the frame stays away longer, which is how a recorder notices. Such a session cannot
+be flushed, because the pictures inside the tunnel cannot be removed safely.
+
+**10-bit input.** The ISP reads only 8 bits, so the frames of a 10-bit H.265 decoder
+are the one case where the 68k touches the pixels. Each input frame of such a
+converter session has a second, 8-bit picture. When the client sends the frame, the
+68k writes the upper eight bits of every sample to it, and the ISP reads that. The
+client's 10-bit picture can therefore be outside the memory that the VideoCore
+addresses. An image call has no such second picture and refuses the format.
+
+**Colours.** The ISP converts YUV to RGB as full-range BT.601, whatever it is told.
+It does accept a matrix that it applies first. The session uses this matrix to
+convert the picture from its own colour space, so that the fixed conversion then
+gives the right colours. The colour space comes from the H.264 stream itself, from
+the client for a converter, and is always full-range BT.601 for a JPEG. Behind
+another backend's decoder, the library passes the stream's colour space on.
+
 ### 5.4 The display path
 
-The RTG driver's VRAM (`vc4-mem`) is write-through, so effectively uncached, and
-identity addressed: a bitmap's address from `p96LockBitMap()` is a valid DMA
-target, with no cache maintenance and no 68k copy. It lies within the memory the
-VPU addresses, so the frames over it are imported and the ISP writes the screen
-itself. Per frame the 68k exchanges a few buffer messages and touches no pixel.
+An RTG bitmap in the graphics memory is a valid target for the VideoCore: it is
+within the memory that the VideoCore addresses, has the same address there, and needs
+no cache maintenance.
 
-Measured on the way (1080p, 16 bits):
-
-| Shape | Host bulk copies per frame | Rate |
-|---|---|---|
-| decoder and ISP on host-side pools | 4 (decoder out, ISP in, its mirror back, ISP out) | 15 fps, the 68k busy 71% |
-| decoder tunnelled into the ISP | 1 (ISP out) | 28.5 fps |
-| ... the ISP writing the bitmap itself | 0 | 28.5 to 29.9 fps |
-
-Picasso96 keeps only the displayed bitmap in VRAM, so double buffering uses one
-bitmap three picture heights tall: the ISP writes a hidden part and the viewport
-is scrolled to it. A part that left the display is not written again for one
-refresh. `ScrollVPort()` waits for the vertical blank, and VideoCore.card, having
-no vblank interrupt, busy-polls the scan line for it: 19 ms per flip. So a
-player flips in a helper process one priority below itself.
-
-In a window the ISP cannot write the screen's shared bitmap, so it fills frames
-in Fast RAM and each is copied in with `p96WritePixelArray()`, clipped by the
-layers: one 68k copy of up to 8 MB per 1080p frame. A Picasso96 window buffer
-kept in VRAM would remove that copy, and the API already supports it (import the
-buffer as the output frame).
+* **Full screen.** The bitmap is imported as the session's output frame, and the ISP
+  writes the picture into it. The 68k only exchanges a few messages per picture.
+  Picasso96 keeps only the displayed bitmap in graphics memory. A player therefore
+  uses one bitmap that is several pictures tall, and scrolls to the part that is
+  complete. The scroll call waits for the display with a busy loop, so a player
+  makes it in a second process with a lower priority.
+* **In a window** the ISP cannot write to the bitmap, because it is shared with other
+  windows. It fills frames in Fast RAM, and Picasso96 copies each one into the window.
+  This is the one copy by the 68k in the display path.
 
 ### 5.5 Image calls
 
 ```mermaid
 flowchart LR
     bytes["Caller's bytes"] --> check{"Whole header checked"}
-    check -->|"refused"| err["Error: the VPU never sees it"]
-    check -->|"fine"| pk["Decoder's own packets"]
-    pk --> dec["Image decoder pipeline"]
+    check -->|"refused"| err["Error: the VideoCore never sees it"]
+    check -->|"fine"| pk["Backend's own packets"]
+    pk --> dec["Image decoder"]
     dec -->|"it can write this"| pic["Caller's picture"]
-    dec -->|"otherwise"| frame["Decoder's frame"]
+    dec -->|"otherwise"| frame["Backend's frame"]
     frame --> conv["Converter"]
     conv --> pic
 ```
 
-`VCB_Image()` runs the backend's own sessions over the caller's imported memory.
+An image call runs the backend's own sessions on the caller's memory.
 
-* **Everything is checked first.** A still picture must not fail mid-picture
-  (section 7), so its whole header is read before a session opens, and a picture
-  whose data is cut short is refused there too.
-* **The bytes are copied** into the decoder's input packets, and that stays: it
-  is well under 1% of a call (a 1080p JPEG of 667 KB, 97 ms), and sending slices
-  of the caller's file would still need it for small, unaligned or Chip RAM data.
-* **One picture at a time.** Calls queue on `image_lock`, and a call's timeout
-  starts at its turn.
-* **The pipeline is kept.** A call's fixed cost is round trips to the VPU, about
-  0.9 ms each. A call that ended well keeps its decoder pipeline and its
-  converter's ISP for the next, disabled and bare, which saves a fifth to a
-  quarter of a call; `VCB_Idle()` destroys them.
-* **What the VPU cannot write itself** (a packed picture off the cache lines)
-  goes through the backend's own frame and one 68k copy.
+* **Everything is checked first,** because a still picture must not fail while it is
+  being decoded (section 7). The whole header is read before a session opens. A picture
+  whose data ends too early is refused as well.
+* **The compressed bytes are copied** into the backend's own packets. The copy is
+  short compared with the call. Without it, small, unaligned or Chip RAM data would
+  need a path of its own.
+* **One picture at a time.** Calls wait for each other, and the timeout of a call
+  starts when it is its turn. When the timeout runs out, the call still lets its picture
+  finish before it closes the session.
+* **The components are kept** after a successful call, disabled and without memory, for
+  the next one. They are destroyed when the backend becomes idle.
+* **A picture that the VideoCore cannot write in place,** for example one that does not
+  start on a cache line, is made in the backend's frame and copied by the 68k.
 
 ### 5.6 Zero copy
 
-Without it every port buffer exists twice, ours and the firmware's copy in
-`gpu_mem`, with a VPU DMA pass between them for each payload. With it the buffer
-is imported through the `SMEM` service and travels by the import's handle, and
-the decoder, the ISP or the encoder works in our memory itself.
+Normally the firmware has a copy of every port buffer in its own memory (`gpu_mem`)
+and transfers the data as a bulk. With zero copy the client's buffer is imported
+through the `SMEM` service, and the VideoCore works in it directly.
 
 ```mermaid
 flowchart TD
     start["A port starts"] --> worth{"Worth importing?"}
-    worth -->|"pictures; a decoder's packets of 512 KiB and up"| fits{"Does every buffer qualify?"}
+    worth -->|"pictures, large packets"| fits{"Does every buffer qualify?"}
     worth -->|"anything else"| bulk["Bulk"]
-    fits -->|"yes"| imp["Import each one, set ZERO_COPY"]
+    fits -->|"yes"| imp["Import each one"]
     fits -->|"no"| bulk
 ```
 
-* **Worth it.** A camera's frames in packets of that size: four of those in
-  `gpu_mem` cost more than the imports' round trip. Smaller packets and an
-  encoder's output are left to bulk.
-* **A buffer qualifies** inside the memory the VPU addresses (`vchiq.device` tells
-  its bounds, `vi_ReachStart` and `vi_ReachEnd`: the lowest GiB on a Pi 4), in Pi RAM or the VRAM, not Chip RAM. When the VPU writes it, it must
-  also sit on whole 64-byte cache lines, since the invalidate afterwards drops
-  whole lines, unless it is in the VRAM. The image calls' memory budget asks the
-  same rule. The backend's own DMA pool is in that range, so its frames always
-  qualify.
-* **Ownership.** The client does the cache work a bulk would. Detach, keep and
-  destroy free the imports and wait for the VPU's RELEASED before the caller
-  gets its memory back.
-* **What it saves is the VPU's:** no copy in `gpu_mem` (a 6000x4000 JPEG through
-  the converter needed 144 MB of copies, more than `gpu_mem=192` holds) and no
-  DMA pass. The 68k saves nothing: bulks are zero copy on its side already.
+* **Worth importing** are pictures and the large packets of camera streams. For
+  smaller packets and for the output of an encoder, an import costs more time than it
+  saves.
+* **A buffer qualifies** if it is in the memory that the VideoCore addresses, at most
+  the lowest GiB, and not in Chip RAM. `vchiq.device` gives the bounds. If the
+  VideoCore writes to the buffer, it must also consist of whole cache lines, except in
+  graphics memory. The backend's own frames always qualify.
+* **All or none:** the buffers of a port are either all imported or all transferred.
+* **Ownership.** The memory goes back to its owner only after the VideoCore has
+  confirmed that it has released it.
+* **The gain** is on the VideoCore's side: no copy in `gpu_mem` and no transfer. The
+  68k copies nothing in either case.
 
 ---
 
 ## 6. vcjpeg.datatype
 
-datatypes.library picks one class per file and never tries another when that
-class's OM_NEW fails, so the choice is made twice: once cheaply when the file is
-classified, once for good inside OM_NEW.
+datatypes.library chooses one class for a file and tries no other if that class
+fails. The class therefore decides twice: quickly when the file is recognised, and
+finally when the object is created.
 
 ```mermaid
 flowchart TD
-    file["A file is classified"] --> fn{"Recognition function: ours?"}
+    file["A file is recognised"] --> fn{"Recognition function: ours?"}
     fn -->|"no"| next["The next descriptor"]
-    fn -->|"yes"| new["OM_NEW: read the file, decode on the VPU"]
+    fn -->|"yes"| new["New object: read the file, decode on the VideoCore"]
     new -->|"decoded"| done["Picture"]
-    new -->|"refused, no memory, timeout"| soft["Second object on the same file: the function passes"]
+    new -->|"refused, no memory, timeout"| soft["Second object for the same file: the function says no"]
     soft --> next2["The system's JPEG class"]
     next2 --> copy["Its pixels read into the same buffer"]
     copy --> done
 ```
 
-* **The descriptor** has no mask and a recognition function, called for every
-  binary file the library examines, in whatever task classifies it. It walks a
-  JPEG's markers to the frame header. Not ours: anything but baseline or
-  extended, 8 bits, 1 or 3 components; a frame header past 4 MiB; under
-  `MinPixels` (1.8 MP, the measured break-even through the datatype); this
-  task's own hand-over; everything while the VPU is down. A picture the VPU has
-  no memory for stays the class's: the backend refuses it within milliseconds,
-  and it is tried again when the VPU may have room.
-* **Its place in the list** (datatypes.library 47.3, measured). Descriptors with
-  a function and no mask are tried before those with a mask; among them
-  priorities go ascending, not descending, and among equals the one added last
-  goes first. AmiKit's `JFIF` (function only, priority 0) takes every JPEG ahead
-  of OS 3.2's `JPEG`. So `VCJPEG` has priority 0 and is added from
-  `S:User-Startup`, after Startup-Sequence's refresh.
-* **OM_NEW** reads the whole file, sizes the picture from its header and asks
-  for it in picture.datatype's own buffer (`PDTA_ObtainPixelBuffer`, V47) when
-  the rows suit the ISP (section 7) and the buffer is out of Chip RAM, otherwise
-  in a buffer of ours, copied row by row. picture.datatype's buffer is not on
-  cache lines, so the backend goes through its own frame (5.5).
-* **The hand-over to software** covers what the descriptor cannot foresee: the
-  backend's refusals, no memory, a timeout. The class marks its task, so the
-  function passes on a second `NewDTObject()` for the same file, and reads that
-  object's pixels into the same buffer. A timeout, a failed link or no backend
-  also take the VPU down: every JPEG goes to software from the function until
-  the library next closes.
-* **The library stays open while pictures come**, so the image calls' kept
-  pipeline serves them. Only a Process may scan for backends, so a picture opens
-  it. An idle task closes it 5 to 10 s after the last picture, which gives the VPU
-  back the memory the pipeline holds (34 MB after a 6000x4000 picture); the next
-  picture opens it again, about 30 ms more. The expunge never waits: it tells the
-  task to close and refuses until it is gone.
+* **The recognition function** reads the file up to the JPEG's frame header. It
+  leaves these to the other classes: every JPEG that the VideoCore cannot decode,
+  small pictures, which the 68k decodes faster, and all files while the VideoCore does
+  not answer. It runs in whatever task examines a file, so it keeps no state.
+* **The descriptor must be tried before the system's JPEG descriptors.** The order
+  depends on when it is added, so `S:User-Startup` adds it, after the system's.
+* **Creating an object** reads the whole file and decodes it into picture.datatype's own
+  buffer if the VideoCore can use that, otherwise into a buffer of the class.
+* **The hand-over to software** is for what the function cannot foresee: a refusal by
+  the backend, no memory, a timeout. The class then opens a second object for the same
+  file. The function recognises its task and says no, so the system's class decodes the
+  picture. After a timeout or a failed link, every JPEG goes to software until the class
+  next closes the library.
+* **`videocodec.library` stays open** while pictures keep coming, so that the image calls
+  can keep their components. A task closes it a few seconds after the last picture,
+  which gives the memory back to the VideoCore. An expunge never waits for this task: it
+  asks the task to end, and is refused until it has.
 
 ---
 
-## 7. Firmware facts and limits
+## 7. Rules from the firmware's limits
 
-The firmware refuses almost nothing, so its limits become rules of the design.
-The measurements behind each row and the sources are in
-[firmware-facts.md](firmware-facts.md); `AGENTS.md` lists what must never be done.
+The firmware refuses almost nothing. Beyond its limits it delivers wrong pictures or
+none, and some errors stop it until the Pi restarts. The backend must therefore know
+the limits. This table has the rules; the last column names the section of
+[firmware-facts.md](firmware-facts.md) with the behaviour behind them. `AGENTS.md`
+lists what must never be done.
 
-| The firmware | So the design |
+| Rule | Facts |
 |---|---|
-| Past 2032 pixels wide, 8192 macroblocks or 8-bit 4:2:0 gives wrong pictures or none, without a word | videocore.codec refuses: the profile at the first SPS, the size at FORMAT_CHANGED |
-| Hands input back undecoded when a decoder has no memory, and says nothing | Holds the SPS against the heap (1.75 bytes per pixel per reference frame, plus 4 MB) and counts the input until a picture size comes |
-| Raises no FORMAT_CHANGED for a decoder started at the stream's own size | Starts it at a size no stream has |
-| Reports a pixel aspect of 1/1 whatever the SPS says | Reads the aspect from the SPS |
-| Converts YUV to RGB as full-range BT.601 whatever the stream or the ports say | Gives the ISP a matrix for the pictures' own colour space (5.3) |
-| Gives up the pictures an H.264 decoder holds back for their order at its first end mark only, not at one after a flush | Every end mark goes on an end-of-sequence NAL unit of the backend's own, behind the client's last packet |
-| Needs a JPEG marked as one whole picture, or waits for the next | One whole picture per packet, each packet marked |
-| Drops a picture carrying the end flag through an I420 tunnel, and ignores a change of shape there | The tunnel is opaque |
-| Loses the first picture if the tunnel starts before the ISP's output | The output runs, frames out, first |
-| Loses its MMAL service until a Pi restart after a flush of an opaque tunnel's decoder end | Only the ISP end is flushed |
-| Takes ISP rows only in whole groups of 32 pixels, heights even, and swaps RGBA and BGRA on input | Pictures with other rows go through a frame of the backend; the converter's input gets the other encoding |
-| Leaves MMAL dead when a still picture fails mid-picture | The whole header is read before a session opens; every refusal comes then |
-| Goes down altogether on a run-length TGA | Refused from the header |
-| Refuses a JPEG whose frame header is not in the first 80 KiB packet | The longest run of metadata is left out, else refused |
-| Runs out of heap with image calls side by side | One picture at a time (5.2) |
-| Keeps a kept pipeline's last size, so a same-size picture fills the first buffer unannounced | That buffer is the caller's picture, or the token taken as the picture |
-| Carries at most 126 MB in one bulk | Big pictures go by import (5.6) |
+| The backend checks the profile and the size of an H.264 stream itself | 1 |
+| A decoder starts at a size that no stream has, so that it always reports the real one | 1 |
+| The pixel aspect is read from the stream, not from the decoder | 1 |
+| Every end mark goes with an end-of-sequence unit, so that the decoder gives up its last pictures every time | 1 |
+| A JPEG for the video decoder is one packet, marked as a whole picture | 1 |
+| The tunnel behind a decoder passes the decoder's own opaque pictures, not I420 | 2 |
+| The output of the ISP runs, with its frames queued, before the tunnel starts | 2 |
+| Only the ISP's end of a tunnel is flushed | 2 |
+| Pictures whose rows the ISP cannot use go through a frame of the backend | 2 |
+| The ISP gets a matrix for the colour space of the picture (5.3) | 2 |
+| The whole header of a still picture is checked before a session opens, and run-length TGAs are refused | 3 |
+| Metadata before a JPEG's frame header is left out if the header would otherwise come too late | 3 |
+| Kept components are expected not to report a picture of the same size as the last | 3 |
+| Very large pictures are imported, as one transfer cannot hold them | 3 |
+| One image call at a time (5.2) | 4 |
+| The memory a decoder needs is compared with the free codec memory first. If the size of the picture does not come after enough input, the session fails | 4 |
+| Components are stopped before the Amiga resets (section 3) | 5 |
 
 ---
 
@@ -531,33 +463,173 @@ The measurements behind each row and the sources are in
 
 | Decision | Why |
 |---|---|
-| An MMAL client in 68k code over `vchiq.device`, not an ARM-side implementation in Emu68 | keeps the "68k drivers over MMIO" architecture of the Emu68 driver stack; Emu68's footprint is its own `cma` overlay, nothing of ours |
-| A backend-agnostic frontend over the MMAL client | MMAL was too low level for programs and tied to one piece of hardware; the same API can serve the HEVC block, other hardware or software codecs |
-| Image calls as one backend call, still pictures image calls only | how a picture is made is the hardware's business; built on the session ABI the frontend had to know the VideoCore's rules |
-| Backends as `*.codec` files in a drawer, found by scanning | third parties ship one file; the AmigaOS plug-in convention |
-| Priority per codec row, the program's `VCA_Backend` overriding | hardware preferred over software automatically; no user configuration |
-| Signal and poll, never callbacks | no client code in library tasks; fits game and player loops |
-| Zero copy on both sides | the 68k is the scarce resource; imported memory lets the VPU write straight into VRAM |
-| Pictures imported into the VPU wherever the memory allows, bulk otherwise | no copy of them in `gpu_mem` and no DMA pass; a client's memory that cannot be imported still works |
-| Decoder tunnelled into the ISP for RGB output | four bulk copies per frame down to one (5.4) |
-| One version for the whole repository | one release, one number |
-| A repository of its own, built and shipped with Kinora; `vchiq.device` stays in the driver stack | each part lives with its main user: the libraries change with the programs on them, the transport with the drivers |
+| The MMAL client is 68k code on `vchiq.device`, not ARM code in Emu68 | It follows the driver stack: drivers are 68k code, and Emu68 needs nothing for it but its own `cma` overlay |
+| The API is independent of the hardware | MMAL is too low-level for programs and exists only on the VideoCore. The same API serves the HEVC block, the PiSP and software codecs |
+| An image call is one call to the backend | How a picture is made depends on the hardware, so the library need not know its rules |
+| Backends are files in a drawer, found by scanning | A third party installs one file; this is the AmigaOS convention for plug-ins |
+| Each codec row has a priority, and a program can name a backend | Hardware is preferred without any settings for the user |
+| Signals and polling, no callbacks | No client code runs in library tasks, and it fits the main loop of players and games |
+| Zero copy on both sides, with bulk transfers as the fallback | The 68k is the scarce resource. Memory that cannot be imported still works |
+| RGB output comes through a tunnel | The decoder's pictures then never leave the VideoCore |
+| 10-bit pictures are narrowed in the converter, not in the H.265 decoder | The decoder delivers what the hardware wrote. Only a converter that reads 8 bits pays for the conversion; the PiSP reads 10 |
+| One version for the whole repository | One release, one number |
 
 ---
 
-## 9. Licensing
+## 9. pisp.codec
 
-The repository is **BSD-3-Clause**.
+A Raspberry Pi 5 has the HEVC block, but its firmware has no codecs and no ISP
+component. Without another converter, the H.265 decoder's pictures could not reach a
+screen, as the 68k is too slow to convert them. The Pi 5 has such a converter: the Back
+End of its image signal processor (PiSP). It reads a picture from memory, scales and
+converts it, and writes it to memory. `pisp.codec` drives it directly, through registers
+and an interrupt.
 
-**Ported (code):**
+### 9.1 What it offers
 
-* Broadcom's `raspberrypi/userland` (BSD-3-Clause):
-  `interface/mmal/vc/mmal_vc_client.c` and `mmal_vc_msgs.h` (the MMAL wire
-  protocol, including the bulk paths the kernel client dropped),
-  `interface/mmal/*.h`, `interface/vmcs_host/` (gencmd).
+One codec row: a converter for sessions, with the priority of hardware. It has no image
+calls.
 
-* libvpx's libmkv and `webmenc.c` (BSD-3-Clause, the WebM Project), for the
-  EBML writing and the cluster and cue layout of the `tools/vcgrab/mkv` submodule.
+| | |
+|---|---|
+| Reads | the H.265 decoder's columns, 8 and 10 bits, and I420 |
+| Writes | 24- and 32-bit RGB. The formats with alpha need the newer chip (BCM2712 D0) |
+| Size | up to 4096x2304, or another shape with as many pixels. The part to convert counts, not the frame, as decoder frames can be wider than the picture |
+| Scales | a part of the input to any size from 16x16: up to 16 times larger, or smaller |
+| Colours | BT.601, BT.709 and BT.2020, limited and full range |
 
-The sources for the hardware facts are in
-[firmware-facts.md](firmware-facts.md).
+It cannot write 16-bit RGB. On a 16-bit screen the library finds no converter for an
+H.265 film, and the session is refused. For BT.2020 only the matrix is applied: the wide
+colours and the HDR curve are not converted.
+
+The older chip (C0) has no 32-bit output. There the block writes a 4:2:2 picture of
+twice the width, whose bytes are in the places of 32-bit pixels. The fourth byte is
+then a copy of another one, so the formats with alpha are not offered.
+
+Without the block, or with an unknown version of it, the codec table is empty.
+
+### 9.2 Structure
+
+```mermaid
+flowchart TD
+    vcb["Backend ABI"] --> session["Sessions: frames, events"]
+    session --> plan["Plan: the geometry of a session"]
+    plan --> job["Job builder: registers and tiles"]
+    vcb --> engine["Engine: one job at a time"]
+    engine --> session
+    engine --> hw["Hardware: clock, start, stop"]
+```
+
+* **The job builder** turns a conversion into register values and tiles. It accesses no
+  hardware and allocates no memory, so the host tests can compare its results with those
+  of libpisp, from which it is ported (9.6).
+* **The plan** is made once, when the geometry of a session is set. It has the layout of
+  the frames, the place of the picture, and the finished job.
+* **The engine** runs the jobs of all sessions, and is the only part that starts one.
+
+### 9.3 Finding and starting the block
+
+The device tree describes everything that depends on the board: the registers, the
+interrupt, the clock, the IOMMU and the memory that the block can access. If anything is
+missing, there is no block.
+
+The order of the start is fixed:
+
+1. **Claim the block,** so that no other driver uses it.
+2. **Check the IOMMU.** If it translates addresses, the block cannot be used. The IOMMU
+   also serves other blocks, so its settings are only read.
+3. **Switch the clock on** through the firmware, and read its state back. Without a
+   clock, an access to a register can stop the 68k for good.
+4. **Read the version,** which must be a known one.
+5. **Stop a job** that may still be running, and clear the interrupts.
+
+To stop the block, the clock is restored to its previous state and the claim is
+released.
+
+The block is started for the first session and stopped when the backend becomes idle.
+The library also reads the codec table long before a session, and the table depends on
+the version. The first time, the block is therefore started briefly to read it.
+
+If the Amiga were reset during a job, the block would write to memory that then belongs
+to something else. A reset guard stops the job.
+
+### 9.4 Jobs
+
+A job converts one picture. It consists of the register values, the addresses of the
+input and the output, and a list of tiles. The block works in tiles, whose
+width is limited; each tile has a record with its position and scaling phase.
+
+As the plan already has the finished job, a further picture needs only new addresses.
+The registers are written again only after a job of another session.
+
+| Task or handler | Does |
+|---|---|
+| The client's task | Makes the calls of the session. Starts a job directly if the block is idle, without a task switch |
+| The interrupt server | Clears the interrupt and signals the engine's task |
+| The engine's task | Returns the frames of a finished job, signals the client and starts the next job. A timer also wakes it, to detect a job that does not end |
+
+The sessions take turns. One semaphore protects the start and stop of the block; a
+second one, taken after it, protects everything else.
+
+**Errors.** A job has a time limit:
+
+* If the block is idle at the limit, the job has finished and only its end was missed. The
+  picture is delivered, and a counter records it.
+* If the block is still busy, the job is stopped and its session fails.
+* If the block cannot be stopped, it may still write to memory. It is then not used again
+  until the next reset. All sessions fail, no new one opens, and the frames and tiles of
+  the backend are not freed.
+
+**Caches.** The block bypasses the 68k's caches. Before a job, the input is written back
+to memory, and the output is written back and removed from the cache.
+
+### 9.5 Sessions and frames
+
+Input and output frames are the backend's own or imported from the client, without a
+copy in both cases:
+
+* **Input.** Behind a decoder, the library imports the decoder's frames.
+* **Output.** A player imports the parts of a screen's bitmap. An imported frame belongs
+  to the client until it is released for the first time.
+
+A buffer that the block cannot use, because of its alignment or its address, is refused
+when it is imported. A picture is thus never read or written wrongly. The rules are in
+the developer guide, section 2.2. They also limit the position of the picture in a frame.
+If the session chooses the position, it moves the picture left to the next possible one.
+If the client chooses it, a wrong position is refused, so that the picture is never in
+another place than the client expects.
+
+When the client changes the output, the session waits for its running job and makes a new
+plan. If the new geometry is refused, the old one stays. Frames that the client still has
+are freed when it returns them, and new ones are made or imported before the next picture.
+
+### 9.6 Differences from libpisp
+
+| Difference | Why |
+|---|---|
+| One input, one output, no mirroring, no compression | A converter needs no more |
+| On a C0 the colour matrix is split between two stages | The C0's offsets have too few bits for limited-range blue in one stage |
+| The averaging filter is calculated in whole numbers | No floating point on the 68k. A few coefficients differ by one step |
+| The downscaler has phase 0 in a direction that is not reduced | The specification asks for it; libpisp sets a whole pixel |
+| The session gives the strides of a column picture | libpisp assumes another layout than the HEVC block's |
+| The downscaler is used for every reduction to less than half | libpisp's example uses only the resampler, which then skips pixels |
+
+---
+
+## 10. Licensing
+
+The repository is under the BSD 3-Clause License.
+
+**Ported code** (the notices are in `NOTICE`, which goes with every binary copy):
+
+| From | Licence | Used for |
+|---|---|---|
+| Broadcom's `userland`: the MMAL client, its headers, `vmcs_host` | BSD-3-Clause | `videocore.codec` |
+| libvpx's libmkv and `webmenc.c` | BSD-3-Clause | the Matroska writer of `VCGrab` (the `mkv-writer` submodule) |
+| Raspberry Pi's libpisp, commit db67f6c3: the tiling, `backend_prepare.cpp`, `backend_default_config.json`, `convert.cpp` | BSD-2-Clause | the job builder of `pisp.codec` |
+
+**Read for facts, with no code or text taken:** Raspberry Pi's *Image Signal Processor
+(PiSP) Specification* of 25.10.2023 (CC BY-ND 4.0), for the registers of `pisp.codec`.
+
+**Never read:** Linux's PiSP driver, and the two headers that libpisp shares with it
+under the GPL. This must stay so.

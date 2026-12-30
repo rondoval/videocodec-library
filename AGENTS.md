@@ -1,6 +1,7 @@
 # videocodec-library
 
-Lets 68k code use the VideoCore VPU firmware's codecs through one API. Kinora
+Lets 68k code use the VideoCore VPU firmware's codecs, and the Raspberry Pi 5's
+image processor, through one API. Kinora
 builds and ships it (its submodule `external/videocodec-library`), and the rules
 of Kinora's `AGENTS.md` apply (container builds only, zero warnings, the user
 owns git), with `__NOLIBBASE__` and a local `SysBase` in freestanding code and
@@ -10,6 +11,7 @@ C99 declarations at first use.
 |---|---|---|---|
 | `videocodec.library` | `videocodec/` | `LIBS:` | the public codec API; knows no hardware |
 | `videocore.codec` | `videocore/` | `LIBS:videocodec/` | the MMAL backend |
+| `pisp.codec` | `pisp/` | `LIBS:videocodec/` | the converter backend for the Pi 5's PiSP Back End; no firmware in between |
 | `vcjpeg.datatype` | `datatype/` | `SYS:Classes/DataTypes/`, descriptor `SYS:Storage/DataTypes/VCJPEG` | `picture.datatype` subclass; its descriptor is added from `S:User-Startup`, after the system's |
 
 `vchiq.device`, the transport under `videocore.codec`, is the Emu68 driver
@@ -38,7 +40,7 @@ then this repository in `build/videocodec-library`, installed into
 
 From this repository's root:
 
-- After any change to C or to the tests: `tests/run.sh host` (no Amiga, seconds; it needs `vamos` and `dtc`): videocodectest's own tests, the logic tier (videocore.codec's table, built by Kinora's build and run under vamos), the code gates over all of the repository's C (kernel-doc on every function, cyclomatic complexity at most 15; `tests/complexity-allow.txt` holds the 0.6 code's exceptions at a ceiling that only goes down, a new entry 20 at most with a reason; no number that could be a peripheral's address, `address-literals.txt` lists the ones that are none) and traceability (`tests/TRACEABILITY.md`, rewritten each run: every library function, tag and VCGrab settings key with the tests that cover it, or as a known gap in `tests/gates/trace_items.py`). A new function needs its kernel-doc, a new library function, tag or settings key a test that covers it. The suite builds on
+- After any change to C or to the tests: `tests/run.sh host` (no Amiga, seconds; it needs `vamos` and `dtc`): videocodectest's own tests, the logic tier (videocore.codec's table and 10-bit pass, all of pisp.codec but its library skeleton, built by Kinora's build and run under vamos), the code gates over all of the repository's C (kernel-doc on every function, cyclomatic complexity at most 15; `tests/complexity-allow.txt` holds the 0.6 code's exceptions at a ceiling that only goes down, a new entry 20 at most with a reason; no number that could be a peripheral's address, `address-literals.txt` lists the ones that are none) and traceability (`tests/TRACEABILITY.md`, rewritten each run: every library function, tag and VCGrab settings key with the tests that cover it, or as a known gap in `tests/gates/trace_items.py`). A new function needs its kernel-doc, a new library function, tag or settings key a test that covers it. The suite builds on
   emu68-common's harness (`emu68test`, from Kinora's `build/emu68-prefix`): shared test
   code belongs there, the video part in `tests/videocodectest/`, which the build installs
   for the codec backends' suites (`share/videocodec-testing/`).
@@ -48,7 +50,7 @@ From this repository's root:
   own serial capture and anything polling the Amiga's agent first; the suite
   needs both to itself.
 - Report the installed files a run replaces (`LIBS:videocodec.library`,
-  `LIBS:videocodec/videocore.codec`, `C:VCInfo`,
+  `LIBS:videocodec/videocore.codec`, `LIBS:videocodec/pisp.codec`, `C:VCInfo`,
   `SYS:Tools/Commodities/VCGrab` and its icon,
   `SYS:Classes/DataTypes/vcjpeg.datatype`, `SYS:Storage/DataTypes/VCJPEG`) and
   whether `baselines.json` changed. `vchiq.device` is never replaced here.
@@ -57,6 +59,9 @@ From this repository's root:
 
 1. **BSD-3-Clause.** GPL code is forbidden. The `tools/vcgrab/mkv` submodule
    (mkv-writer) comes from libvpx's BSD libmkv and keeps its notice.
+   `pisp/src/job_*.c` are a port of libpisp's BSD-2-Clause code and keep its
+   copyright line (`NOTICE`). Never open Linux's PiSP driver, nor the two
+   headers libpisp shares with it (architecture.md, "Licensing").
 2. **Layering.** The frontend includes no vchiq or MMAL header (its CMake gives
    it none). The backend parses no tags (it gets `struct VCSessionParams`).
    Of the device, `videocore/` and `tools/vctest/` include only
@@ -158,6 +163,27 @@ What a change must not break, per binary. The reasons are in
   `MMAL_*` and `SMEM_MSG_*`, the client's own sizes `CLIENT_*`, the link's
   `LINK_*`.
 
+### pisp.codec (section 9)
+
+- Lock order: `lifecycle_lock`, `lock`. Every register access but the interrupt
+  server's and the reset guard's happens under `lock`.
+- No register access before the clock has read back as on (`clock_on()`): the
+  68k can hang for good.
+- The IOMMU's register is only read: other blocks share the IOMMU.
+- The device tree gives every address. A window with an offset is not used: the
+  block gets 68k addresses.
+- `job_*.c` touch no hardware and allocate nothing. A change there must keep
+  `test_pispjob.py`'s 146 jobs of libpisp's as they are.
+- The registers hold one session's job (`programmed`). Whatever changes or frees
+  a session's job calls `engine_settle()` first.
+- Memory the block was given is freed only through `session_memory_free()`, and
+  never once the block is `wedged`.
+- The size limit is on the part to convert, never on the frame: 10-bit frames
+  are padded to whole columns.
+- Names: `pisp_hw_*` the block, `engine_*` the jobs, `session_*` the sessions,
+  `plan_*` a session's geometry, `job_*` the builder; `PISP_*` are the block's
+  registers and bits.
+
 ### vcjpeg.datatype (section 6)
 
 - OM_NEW runs in the caller's task, any number at once. `codec_lock` guards
@@ -193,7 +219,10 @@ public headers reach the others only through a copy in the build tree
 | `videocore/src/session_*.c` | one file per kind with its `struct session_ops` (`decoder`, `still`, `encoder`, `isp` the converter); `objects`, `formats` shared |
 | `videocore/src/videocore_{backend,codecs,image,gencmd}.c` | the `VCB_*` entry points, the codec table, `VCB_Image()`, the codec heap through gencmd |
 | `videocore/include/` | `*_proto.h` the wire formats; `mmal_internal.h` and `session_internal.h` are their layer's own |
+| `pisp/src/pisp_*.c` | `hw` the block found, started and stopped, `engine` its jobs, `session` frames and events, `plan` a session's geometry, `codecs` the row, `backend` the `VCB_*` entry points |
+| `pisp/src/job_*.c` | the job builder: `build` the registers, `tiles` the tiling, `records` a tile as the block reads it, `tables` filters and matrices |
+| `pisp/include/` | `pisp_regs.h` the registers; `pisp_job.h` the builder's interface, `job_internal.h` its own; `pisp_private.h` the driver's |
 | `datatype/` | `vcjpeg_class.c`, `vcjpeg_recog.c` (linked on its own, entry first); `descriptor.py` writes and checks the descriptor in the build |
-| `shared/` | `image_info.c` (a still picture's header), `include/` its header and `jpeg.h` (the JPEG markers) |
+| `shared/` | `image_info.c` (a still picture's header), `picture_layout.c` (a frame's planes), `picture_place.c` (a picture's place in an output frame), `include/` their headers and `jpeg.h` (the JPEG markers) |
 | `tools/` | `VCInfo.c` (the video check), the examples, `VPUPlay.c`; `vcgrab/` the recorder, its muxer the `mkv` submodule (mkv-writer, tested there); `vctest/` one file per command; `common/` the rigs' shared code, never the examples' |
 | `tests/` | `run.sh` the entry point, `conftest.py`, `videocodectest/` the video fixtures and helpers (installed to `share/videocodec-testing/`), `test_*.py` one module per area, `unit/` host-only, `baselines.json`; `.cache/`, `.venv/`, `.machine/` and `runs/` are not checked in |

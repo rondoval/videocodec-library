@@ -156,6 +156,23 @@ converter's input frame and the ISP reads the screen the same way
 * only the bitmap on display is in VRAM: a hidden one holds another screen's
   picture there, so watch that the screen stays in front.
 
+**On a Raspberry Pi 5** the pictures come from `pisp.codec`, whose block has
+rules of its own (architecture.md 9.5):
+
+* the pixel format is `VCF_BGRX32`, `VCF_RGBX32`, `VCF_BGR24` or `VCF_RGB24`,
+  and on a BCM2712 D0 also `VCF_BGRA32` and `VCF_RGBA32`; never 16 bits. Read
+  the row's `OutputFormats`, or the decoder row's `ChainOutputFormats`;
+* rows are a multiple of 64 bytes apart (16 pixels of 32 bits), and the
+  address is on 16 bytes;
+* the picture's left edge in the frame falls on 16 bytes: every fourth pixel
+  of 32 bits, every sixteenth of 24. With `VCA_KeepAspect`, or without a
+  `VCA_DestRect`, the session moves the picture left to the next such pixel;
+  a `VCA_DestRect` with another edge is refused (`VCERR_BADPARAM`), so step a
+  window by that much;
+* the memory lies where the block reaches (the Pi's RAM, as the device tree
+  gives it). `VC_ImportFrame()` answers NULL for memory outside it: use the
+  session's own frames then, and copy.
+
 Memory to share with the VPU must lie within its reach, which plain Fast RAM
 need not on a machine of more than 1 GiB. To pass pictures between two sessions
 without a copy, use one session's own frames, which do, and import their memory
@@ -196,6 +213,15 @@ yours.
 `MaxLevel` (4.2) is the highest level it keeps up with: a level 4.2 stream at
 its ceiling (1080p60, 64 Mbit/s) decodes at 67 fps, a level 5.0 one
 (186 Mbit/s) at 31.
+
+**H.265** is `rpivid.codec`'s, in a repository of its own. Its frames are the
+decoder block's columns: `VCF_NV12_COL128` from an 8-bit film,
+`VCF_NV12_10_COL128` from a 10-bit one, each from a codec row of its own. Ask
+for a screen's format and the library puts a converter behind the decoder that
+reads either (`videocore.codec`, which narrows 10 bits to 8 on the 68k, or
+`pisp.codec` on a Pi 5). Ask for no format and you get the columns of the
+film's depth: read `VCStreamInfo.Format`. Ask for one of the two by name and a
+film of the other depth is refused with `VCERR_UNSUPPORTED`.
 
 **The SPS and PPS** come in the stream or beside it: `VCA_Extradata` and
 `VCA_ExtradataSize` pass them in Annex-B form, any size, read during the open
@@ -352,7 +378,9 @@ A backend is an Exec library named `<name>.codec`, installed in
 `LIBS:videocodec/`. It implements the `VCB_*` function table of
 `sfd/videocodec_backend.sfd` (arguments in registers, base in A6); the
 header's opening comment states the contract, and architecture.md 4.2 how
-backends are found and chosen. `videocore/` is the reference implementation;
+backends are found and chosen. `videocore/` is the reference implementation,
+`pisp/` (architecture.md 9) a smaller one that drives a block's registers
+itself;
 `tests/swconv/swconv.c`, a software converter the suite installs for one test,
 is the smallest whole backend: one row, image calls only.
 
@@ -490,7 +518,7 @@ command's source say what the arguments do.
 | `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service) and the time (`timer.now`, microseconds), both left out on a machine without the VideoCore's link (`vpu=no`, a Pi 5), and every backend's state and counters | `vpu`, `vchiq.*`, `timer.now`, `backend.N.*` |
 | `CODECS` | the codec table; `OF fourcc ...` the library's codec of each FourCC (`VC_CodecOfTag()`) | `codec.N.*`, `of.N.*` |
 | `MARK text` | a line in the debug log, the capture's self-test | |
-| `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5`; `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
+| `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5` (`OUTFORMAT NV12_COL128` or `NV12_10_COL128`: an H.265 decoder's column frames, the visible samples hashed column by column, a 10-bit one as two bytes, against the reference `rpivid-codec`'s `colmd5.py` makes); `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
 | `IMAGE` | a still picture through `VC_DecodeImage()`; `TIMEOUT ms` its `VCA_Timeout` | `header.*`, `image.*` |
 | `TOJPEG`, `CONVERT` | the other image calls; `SOURCE x,y,w,h` the part `CONVERT` reads (`VCA_SourceRect`) | `encode_image.*`, `convert.*` |
 | `ENCODE` | an H.264 encoder session over a raw file, I420 or any `FORMAT`, `OUTWIDTH` and `OUTHEIGHT` through the ISP; `PROFILE`, `LEVEL`, `RATE` (`VBR`, `CBR`) and `COLORSPACE` the session's; `PACE`, `PACKET`, `GAPS`, `ENDEMPTY`, `HOLD` for the tests | `encode.*`, `packet.N.*` |
@@ -501,7 +529,7 @@ command's source say what the arguments do.
 | `SCREEN` | a Picasso96 screen to record: the colour bars and a moving block, or `NOISE`; `BACK n` steps it behind the others after n seconds, for three; `NATIVE` or `DEPTH 8` a screen VCGrab must refuse | `screen.*` |
 
 `DECODE`'s `OUT` writes the frames raw, the input of `TOJPEG`, `CONVERT` and
-`ENCODE`; `TAG fourcc` opens the session with it as `VCA_CodecTag`; `COLORSPACE name` (`BT601`, `BT709`, `JPEG`, `BT709FULL`) gives
+`ENCODE`; `TAG fourcc` opens the session with it as `VCA_CodecTag`; `COLORSPACE name` (`BT601`, `BT709`, `JPEG`, `BT709FULL`, `BT2020`, `BT2020FULL`) gives
 `DECODE`'s session and `CONVERT`'s (with `COUNT`) a `VCA_ColorSpace`; `PACKET n` sets the size of an input packet, and from 512 KiB on the
 backend imports them (`SMEM`). `MISALIGN` puts the image calls' pictures 4
 bytes past a cache line, so the VPU cannot write them. `BACKEND name` runs any
@@ -735,7 +763,8 @@ skips when there is no capture or the build does not log.
 | `test_decoder.py` | bit-exact decodes, the backend named or refused, the decoder's rate, two at once, a JPEG through the video decoder, flush and replay, every picture at each of several ends of stream, a chain behind the decoder, the shape change, the pixel aspect; packets and frames of the program's own memory |
 | `test_players.py` | VPUPlay full screen and in a window, the colour bars, LOOP, two players, an empty stream, the shape change and pixel aspect on screen; VCPlay |
 | `test_images.py` | the image calls: decode, convert, encode; every still format, refusals, cut and big pictures, the headers; VCShow; a camera's YUYV and NV12 through the converter, a converter session's rate, an input format it refuses; an image call's timeout, part of a picture converted |
-| `test_formats.py` | every further pixel format the converter offers, in and out, against ffmpeg's conversion; the ones it does not, refused |
+| `test_pisp.py` | pisp.codec, on a Pi 5 (the rest of the suite needs the VideoCore): a chart in the decoder's columns to every format the chip writes and in many sizes, against ffmpeg's picture and the bytes of the block's first run; the rate; two sessions at once; an H.265 stream through `rpivid.codec` and it; what it refuses; its counters. Elsewhere: that it lists no codec |
+| `test_formats.py` | every further pixel format the converter offers, in and out, against ffmpeg's conversion; the ones it does not, refused; an H.265 decoder's 10-bit columns through a converter session, narrowed by the 68k |
 | `test_colour.py` | the colour bars as BT.709 and BT.601, limited and full range, and in streams that name no colours, decoded to RGB: the bars' own colours and the colour space reported; `VCA_ColorSpace` overruling a stream; a converter session told its input's colours, and told nothing |
 | `test_choice.py` (reboot) | the backend chosen by the pictures asked for: `tests/swconv/`, a software converter built only for the suite, put in `LIBS:videocodec/` for the module |
 | `test_encoder.py` | thirty pictures with key frames, a key frame on request; RGB through the ISP: each format, scaled, gaps in the times, the end mark alone, a refused bit rate, closing while stalled, noise; the profile, level, rate control and colour space asked for |

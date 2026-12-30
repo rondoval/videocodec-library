@@ -1,8 +1,9 @@
 # videocodec-library: firmware facts
 
-What the VideoCore firmware and the platform under it actually do: measured on a
-Pi 4 and a CM4 unless a source is named. The firmware documents little of this
-and refuses almost nothing, so these are the facts behind the rules in
+What the VideoCore firmware and the platform under it do, measured on a Pi 4 and
+a CM4 unless a source is named. Section 7 is about the Pi 5's image processor,
+which `pisp.codec` drives. The firmware documents little of this and refuses
+almost nothing, so these facts are the reasons for the rules in
 [architecture.md](architecture.md) section 7. `AGENTS.md` lists what must never
 be done. Add a fact here when a measurement finds one.
 
@@ -26,8 +27,8 @@ be done. Add a fact here when a measurement finds one.
 * **The pixel aspect.** The H.264 decoder's format change says 1/1 whatever the
   stream's SPS says (predefined and extended aspects alike), and MMAL has no
   other way to ask.
-* **A stream that starts between key frames** (`VCTest DECODE FRAMED`, C930e and
-  x264 streams with frames cut out). Nothing comes out and no error
+* **A stream that starts between key frames** (`VCTest DECODE FRAMED`, a USB
+  camera's and x264 streams with frames cut out). Nothing comes out and no error
   is raised until the first key frame it has an SPS for; every picture from there
   on is the intact stream's, whether or not an SPS came ahead of the predicted
   frames. With no SPS at all it never starts, says nothing, and the end mark gets
@@ -35,7 +36,8 @@ be done. Add a fact here when a measurement finds one.
 * **A hole in a stream** (the same runs). Predicted frames or a key frame lost, it
   goes on without an error, one picture per frame, damaged until the next key
   frame, which is exact again.
-* **The end mark empties the H.264 decoder only once** (`VCTest DECODE AGAIN`, CM4. A decoder holds back as many pictures as the stream's reorder depth
+* **The end mark empties the H.264 decoder only once** (`VCTest DECODE
+  AGAIN`). A decoder holds back as many pictures as the stream's reorder depth
   (two with x264's defaults) until it knows that none goes before them. The end mark
   gets them out the first time in the component's life. At every later one, after a
   flush, exactly that many stay inside: streams of 2, 5, 25 and 100 pictures gave 0,
@@ -47,19 +49,18 @@ be done. Add a fact here when a measurement finds one.
   wants an IDR picture after one, but the decoder goes on after the flush with any
   key picture it could have started at.
 * **Several slices a frame are not quite bit exact.** Constrained Baseline with 4
-  slices a frame, the C930e's form: about 130 bytes of a 320x180 frame differ
-  from ffmpeg, each by 1, in 9 frames of 170 from the camera and all of them from
-  x264. Cause not looked at, but slices are not all of it: ffmpeg's `testsrc2` at
+  slices a frame, as USB cameras send it: about 130 bytes of a 320x180 frame differ
+  from ffmpeg, each by 1, in 9 frames of 170 from a camera and all of them from
+  x264. The cause is not known, and slices are not all of it: ffmpeg's `testsrc2` at
   720p from x264, one slice a frame, differs in the same way in every frame (550 to
   800 bytes of 1.38 million, each by 1).
 * **JPEG through the video decoder** (MJPEG). Baseline only, "no support for
   progressive jpeg encode or decode"; the engine is unchanged from the Pi 0 to
   the Pi 4. Its output is YUV, so RGB needs the ISP. It joins no pieces. Unless
   the input is marked framed and each packet a whole picture, it finds a
-  picture's end only at the next one, so a lone picture never comes out. Before
-  each packet was marked, it decoded a picture only with the end mark on the
-  same packet, and an empty end mark decoded nothing, framed or not. That has
-  not been repeated since the marks went in.
+  picture's end only at the next one, so a lone picture never comes out. In
+  unmarked input a picture came out only with the end mark on the same packet;
+  an empty end mark decoded nothing.
 * **MJPEG's limits** (`tests/test_levels.py`). It takes 4096 pixels across and 1920
   down, whatever the area. Past the width the picture comes out a plain grey. One
   row past the height it reports 1920 and the last row is gone, and by 1928 rows no
@@ -109,10 +110,8 @@ be done. Add a fact here when a measurement finds one.
   always 255. The ISP does not dither: RGB565 bands on gradients.
 * **The ISP's place for a picture.** The ISP writes a picture at its buffer's
   first pixel, in the size the output format's crop names: the crop's x and y
-  move nothing (seen on the Pi 4 with frames of the backend's own and with a
-  screen's bitmap). So the backend gives the ISP, of each frame, the part from
-  the picture's first pixel on (`shape_view_set()`); what the ISP leaves alone
-  beside the picture it leaves alone there too.
+  move nothing, in Fast RAM and in a screen's bitmap. Given a frame from the
+  picture's first pixel on, it leaves the memory beside the picture alone.
 * **ISP rows.** Whole groups of 32 pixels, heights even; I420 rows, in and out,
   whole 64 (its half-width chroma rows whole 32): it reads a 4000-pixel row as
   4032. The converter's own I420 input has such rows. The image decoder writes
@@ -124,7 +123,7 @@ be done. Add a fact here when a measurement finds one.
 * **YUV to RGB in the ISP.** Its one conversion is BT.601 full range,
   whatever `color_space` its ports have: none, BT601, BT709, JPEG_JFIF and
   JFIF_Y16_255, on the input, the output or both, are all taken, read back,
-  and give byte-identical pictures (firmware of 14 May 2025, CM4). The same
+  and give byte-identical pictures. The same
   holds behind the decoder in a tunnel, though the decoder does report the
   stream's space on its format change: `Y709`, `Y601`, and `YJFI` for any
   full-range stream, BT.709 ones included. Left to itself a video-range
@@ -159,12 +158,18 @@ be done. Add a fact here when a measurement finds one.
   implies the layout from the rows: luma rows aligned to 16, the chroma rows
   after them in each column (`buffer_size_min` 3133440 for 1920x1080: 15
   columns of 1632 lines). Read as full-range BT.601 like every other YUV input
-  unless the custom matrix says otherwise; 195 pictures/s to BGRA32 at 1080p. The 10-bit column format (`Y10C`) is not
-  among the input's encodings (below); the HVS and `ril.video_render` take it.
-* **What the ISP lists.** Its input takes 64 encodings (CM4, firmware of 14
-  May 2025): the Bayer orders at 8, 10, 12, 14 and 16 bits, packed and not,
-  `GREY` and `Y10P` to `Y16`, `YUYV YVYU VYUY UYVY I420 YV12 I422`, `RGB3
-  BGR3 RGBA BGRA RGB2 RGB4 BGR4`, `SAND NV12 NV21`, `SA16` and `SA10`
+  unless the custom matrix says otherwise; 195 pictures/s to BGRA32 at 1080p.
+  The 10-bit column format (`Y10C`) is not among the input's encodings (below);
+  the HVS and `ril.video_render` take it.
+* **10-bit columns narrowed to 8 bits by the 68k** (architecture.md 5.3). The pass
+  takes 6.1 ms for a 1080p picture on a CM4, and so about 25 ms at 4K. The 8-bit
+  picture takes 3.1 MB at 1080p and 12.4 MB at 4K. Against ffmpeg's conversion of
+  the 10-bit picture the result has 38.5 dB at 1080p and 4K, 37.5 dB at 720p, and
+  36 dB for a Main10 film, the same as the Pi 5's PiSP from all ten bits.
+* **What the ISP lists.** Its input takes 64 encodings: the Bayer orders
+  at 8, 10, 12, 14 and 16 bits, packed and not, `GREY` and `Y10P` to
+  `Y16`, `YUYV YVYU VYUY UYVY I420 YV12 I422`, `RGB3 BGR3 RGBA BGRA
+  RGB2 RGB4 BGR4`, `SAND NV12 NV21`, `SA16` and `SA10`
   (columns of 16-bit samples), the slice forms `i420 i410`; no `ARGB`,
   `ABGR` or `Y10C`. Asked with room for fewer (48), the port answers with no
   list at all. Output 0 lists `YUYV YVYU VYUY UYVY I420 YV12 I422 RGB3 BGR3
@@ -254,8 +259,7 @@ JPEG, PNG, GIF, BMP, TGA and PPM in any pieces, at least 2 buffers of 80 KiB.
   it. So would a caller's timeout: a 1 ms `VCA_Timeout` disabled the output port
   of a 1080p JPEG decode under way, the VPU never answered that port action, and
   every service went quiet, `SMEM` and gencmd too, a `C:Reboot` finding no
-  connection after (`tests/test_images.py`). A timed-out pass now lets its picture
-  end, for up to 5 s, before its session is closed.
+  connection after (`tests/test_images.py`).
 * **It gets wrong:** a PNG whose height is no multiple of 16 has its last
   `h mod 16` rows written `16 - h mod 16` rows too high (those rows lost); the
   transparent colour of a GIF or an RGB PNG comes out opaque (a palette PNG's
@@ -267,6 +271,10 @@ JPEG, PNG, GIF, BMP, TGA and PPM in any pieces, at least 2 buffers of 80 KiB.
   whatever format is committed, so a picture of that size raises no FORMAT_CHANGED
   and fills the first output buffer. Flushing its ports first changes nothing.
   `ril.isp` is reused as it is.
+* **What an image call spends its time on.** Copying the bytes of a 667 KB JPEG
+  (1080p) into the packets is well under 1% of its 97 ms. Keeping the disabled
+  components for the next call saves a fifth to a quarter of a call. After a
+  6000x4000 picture they hold 34 MB of codec memory.
 * **Big pictures.** An 8000x6000 JPEG to I420 (72 MB) decodes in 0.6 s, a
   6016x4000 one to RGBA (96 MB) in 0.5 s. One bulk transfer carries at most 126
   MB (vchiq.device's page-list slots: 126 runs of 256 pages on the BCM2711).
@@ -279,7 +287,7 @@ JPEG, PNG, GIF, BMP, TGA and PPM in any pieces, at least 2 buffers of 80 KiB.
 
 `gpu_mem` (config.txt) is the VPU's own memory: the firmware's shadow of the output
 pools that are not imported, and the decoder's pictures, which the tunnel passes.
-It is unrelated to the RTG VRAM (`vc4-mem`, 0x32000000-0x34000000 on the PI4, sized
+It is unrelated to the RTG VRAM (`vc4-mem`, 0x32000000-0x34000000 on a Pi 4, sized
 by the `videocore` overlay's `mem=`). The firmware's own heap (16 MB) does not
 move. The relocatable heap the codecs use is `gpu_mem` less 20 MB, 5 MB of it in
 use idle:
@@ -304,11 +312,10 @@ use idle:
 * **Too little is silent.** It shows as `VCERR_DEVMEM` where the firmware says so,
   but a decoder it has no memory for takes its input and hands it straight back,
   undecoded, and no picture size ever comes (seen with a second 1080p decoder at
-  76 MB). A stream the decoder does not take looks the same. videocore.codec holds
-  the SPS against the heap, at the open with `VCA_Extradata`, else at the first
-  packet. For the rest it counts the input until the picture size comes: after
-  4 MB it reads the heap through gencmd and fails with `VCERR_DEVMEM` if less than
-  24 MB is free; after 16 MB it fails with `VCERR_STREAM`.
+  76 MB). A stream the decoder does not take looks the same.
+* **Image calls side by side.** Each sees the free heap before the others take
+  theirs, and together they use it up. A decoder that then fails with a picture
+  can stop the firmware until a Pi restart.
 * **Zero copy's saving.** A 6000x4000 JPEG through the converter needed 144 MB of
   copies in `gpu_mem`, more than `gpu_mem=192` holds.
 
@@ -370,3 +377,114 @@ on the 68k.
 * **Costs.** A round trip to the VPU in an image call is about 0.9 ms, and opening
   and closing the `mmal` service about 5 ms. `ScrollVPort()` takes 19 ms on
   VideoCore.card, which busy-polls the scan line.
+* **Ways to the screen,** a 1080p video on a 16-bit screen:
+
+  | Path | Bulk copies per picture | Rate |
+  |---|---|---|
+  | decoder and ISP with buffers on the host | 4 | 15 fps, the 68k 71% busy |
+  | decoder tunnelled into the ISP | 1 | 28.5 fps |
+  | the same, the ISP writing the bitmap | 0 | 28.5 to 29.9 fps |
+
+* **Bulks on the BCM2711.** The firmware takes 36-bit page lists, and its DMA engine
+  sees all memory, so a bulk can be anywhere in Fast RAM. Partial cache lines at the
+  ends of a receive go through the firmware's fragment pool. What the VPU addresses
+  itself is in the lowest GiB, through the alias at `0xC0000000`.
+* **The order of datatype descriptors** (datatypes.library 47.3). Those with a
+  recognition function and no mask are tried before those with a mask. Among them,
+  lower priorities come first, and at equal priority the one added last. AmiKit's
+  `JFIF` (a function, priority 0) takes every JPEG ahead of OS 3.2's `JPEG`.
+* **JPEG through the datatype.** The VideoCore is faster than the 68k from about 1.8
+  megapixels on. Opening `videocodec.library` again for a picture costs about 30 ms.
+
+---
+
+## 7. The PiSP Back End of a Raspberry Pi 5
+
+The facts behind `pisp.codec`, each with its source:
+
+* **[spec]** Raspberry Pi's *Image Signal Processor (PiSP) Specification*, by
+  section. architecture.md, section 10, names the edition.
+* **[libpisp]** Raspberry Pi's libpisp at commit db67f6c3.
+* **[tree]** the Pi 5's device tree as Emu68 passes it on.
+* **[measured]** on a Pi 5 with a BCM2712 D0.
+
+### The block in the device tree [tree]
+
+* The node is `/axi/pisp_be@880000`, `compatible = "raspberrypi,pispbe"`. It has
+  one register range of 0x4000 bytes and the interrupt SPI 72 (level).
+  `iommus` names `iommu@5100`, and `clocks` names number 7 of the
+  `raspberrypi,firmware-clocks` node.
+* The memory the block can access is in the `dma-ranges` of `/axi`: one window
+  of RAM, where the block's addresses are the same as the 68k's. A tree with
+  68k addresses (Emu68's `guest-ranges`) also has windows for register blocks,
+  with an offset.
+
+### Clock, IOMMU, version [measured]
+
+* **The clock** belongs to the firmware and is switched through
+  `mailbox.resource`. At its lowest rate, 500 MHz, it reads as off; at its
+  highest, 910 MHz, as on.
+* **A register read without the clock** can stop the machine.
+* **The IOMMU** does not translate: the firmware leaves bit 0 of its first
+  register clear. Other blocks use the same IOMMU.
+* **The version register** reads `0x02252701` on a D0. The lowest four bits are
+  the minor version, 1 on a D0 and 0 on a C0 (fields: [spec] 7.5.1). A C0
+  should therefore read `0x02252700`; that is not measured.
+
+### The registers [spec]
+
+* CONTROL takes the tile count in its upper half and starts a job. The low byte
+  of the status register counts the finished jobs. The interrupt status is
+  cleared by writing its bits back (7.5.1, 7.3.3).
+* With minor version 1, bits 20 to 22 of the AXI register must be set (7.5.1).
+* The rows of an output are a multiple of 64 bytes apart. Its address, and the
+  position of each tile in it, are multiples of 16 bytes. No tile is smaller
+  than 16x16 at any stage, and tile offsets are even (7.3.2, 7.4.1).
+* 32-bit RGB output (`BPP_32`) exists only from minor version 1 on. Another bit
+  then fills the fourth byte with 0xFF (5.2 and the output format registers).
+* The phase of the downscaler is 0 in a direction that is not reduced (7.5.40).
+
+### Input and output pictures [measured]
+
+* **An input must start on 128 bytes** in the decoder's column formats.
+* **The decoder's columns** (`libraries/videocodec.h`) are read with both strides
+  set to the bytes of one column, and the chroma offset to the bytes of the luma
+  rows. libpisp's own stride function gives another layout [libpisp].
+* **The fourth byte** is 255 in the formats with alpha and 0 in the others.
+* **The memory of an RTG screen** (VideoCore5.card) is within the block's reach.
+  A 1080p H.265 film at 30 pictures a second plays into it with none dropped.
+
+### Quality [measured]
+
+Compared with ffmpeg's conversion of the same picture (`tests/test_pisp.py`):
+
+| Conversion | PSNR |
+|---|---|
+| 8 bits or I420, same size, every output format | 51.5 dB |
+| 10 bits, same size | 38.5 dB |
+| Other sizes: 176x144 to 2560x1440, one axis only, inputs from 854x480 to 4K | 31 to 43 dB |
+| An H.265 stream behind `rpivid.codec`, Main | 51.4 dB |
+| The same, Main10 | 36 dB |
+
+BT.601, BT.709 and BT.2020 colour bars, in limited and full range, come out in
+their own colours from I420 (`tests/test_colour.py`).
+
+### Speed [measured]
+
+| Conversion | Time in the block |
+|---|---|
+| 854x480 | 1.2 ms |
+| 1080p to 1080p | 3.3 ms, 274 a second in one session |
+| 4K to 1080p | 13 ms |
+| 4K to 4K | 18 ms |
+
+Decoding with `rpivid.codec` and converting at the same time, at the same size:
+165 pictures a second for 1080p Main, 141 for 1080p Main10 and 36 for 4K Main10.
+
+### Not measured
+
+* **The C0.** Its output path, 4:2:2 in place of 32-bit RGB with the matrix split
+  in two, is only compared with libpisp's jobs, on a PC.
+* On the D0: an I420 picture that starts on 16 bytes but not on 128, stopping a
+  job that does not end, a reset of the Amiga during a job, a screen whose rows
+  are not a multiple of 64 bytes apart, and 10-bit BT.2020.

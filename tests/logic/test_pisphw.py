@@ -17,7 +17,7 @@ OWN = Path(__file__).resolve().parents[1] / "trees"
 BOARDS = ("cm4", "cm4-guest", "pi3", "pi3-guest", "pi5", "pi5-guest")
 C0, D0 = 0x02252700, 0x02252701
 LOWEST, HIGHEST = 500_000_000, 910_000_000         # the clock's rates on a Pi 5 (docs/firmware-facts.md)
-GET_STATE, GET_RATE, GET_MAX, SET_STATE, SET_RATE = 0x00030001, 0x00030002, 0x00030004, 0x00038001, 0x00038002
+GET_STATE, GET_RATE, GET_MAX, SET_STATE, SET_RATE = "get_state", "get_rate", "get_max", "set_state", "set_rate"
 UNSUPPORTED, TRANSPORT = -6, -9
 READS = 1 << 11 | 1 << 24 | 1 << 1                 # VCF_NV12_COL128, VCF_NV12_10_COL128, VCF_I420
 RGB = 1 << 5 | 1 << 6 | 1 << 16 | 1 << 17          # VCF_RGB24, VCF_BGR24, VCF_RGBX32, VCF_BGRX32
@@ -39,10 +39,9 @@ def run(logic_program, blobs):
     return steps
 
 
-def tags(step) -> list[tuple[int, int]]:
-    """The tags a step sent the firmware, each with its value."""
-    return [(int(step[f"call.{n}.kind"].removeprefix("tag_"), 16), int(step[f"call.{n}.value"]))
-            for n in range(int(step["calls"]))]
+def requests(step) -> list[tuple[str, int]]:
+    """The calls a step made to mailbox.resource, each with its value."""
+    return [(step[f"call.{n}.kind"], int(step[f"call.{n}.value"])) for n in range(int(step["calls"]))]
 
 
 def test_the_block_is_found_where_the_tree_says(run):
@@ -52,7 +51,7 @@ def test_the_block_is_found_where_the_tree_says(run):
     assert (int(tree["regs"], 16), int(tree["iommu"], 16)) == (0xF6880000, 0xF6005100)
     assert (tree["translated"], int(tree["clock"])) == ("yes", 7)
     assert (int(tree["interrupt_cells"]), int(tree["interrupt"])) == (3, 0x48)
-    assert (int(tree["windows"]), int(tree["window_start"], 16), int(tree["window_end"], 16)) == (1, 0x01000000, 0x78000000)
+    assert (int(tree["ram_blocks"]), int(tree["window_start"], 16), int(tree["window_end"], 16)) == (1, 0x01000000, 0x78000000)
     assert tree["name"] == "pisp_be@880000"
     assert (tree["reaches_ram"], tree["reaches_registers"], tree["reaches_past_end"]) == ("yes", "no", "no")
 
@@ -60,7 +59,8 @@ def test_the_block_is_found_where_the_tree_says(run):
 @pytest.mark.parametrize("tree", ["cm4", "cm4-guest", "pi3", "pi3-guest",   # boards without the block
                                   "pi5",                                    # no 68k address for its registers
                                   "pisp-disabled", "pisp-no-clock", "pisp-other-clock", "pisp-iommu-lost",
-                                  "pisp-no-interrupt"])
+                                  "pisp-no-interrupt",
+                                  "pisp-offset"])                           # RAM at other addresses than the 68k's
 def test_no_block_no_codecs(run, tree):
     """A tree without the block, or without a part a driver needs of it: an empty table, and no hardware touched."""
     found, rows, up = run(tree, "rows", "up")
@@ -71,11 +71,18 @@ def test_no_block_no_codecs(run, tree):
     assert (up["up"], up["claimed"], int(up["axi"], 16)) == ("no", "no", 0)
 
 
+def test_ram_out_of_reach_is_no_block(logic_program, blobs):
+    """Fast RAM that no DMA window of the block has: nothing the driver allocates could be given to it."""
+    words = ("ram=0x78000000,0x7c000000", "tree=TREES:pi5-guest.dtb", "rows")
+    _, found, rows = logic_program("LogicPispHw").run(*words, volumes={"TREES": blobs}).steps()
+    assert (found["found"], int(rows["rows"])) == ("no", 0)
+
+
 def test_a_start_follows_the_hardwares_order(run):
     """Highest rate, then on, then the state read back; only then the block's registers. The claim is held."""
     _, up = run("pi5-guest", "up")
     assert int(up["error"]) == 0
-    assert tags(up) == [(GET_RATE, 0), (GET_STATE, 0), (GET_MAX, 0), (SET_RATE, HIGHEST), (SET_STATE, 1), (GET_STATE, 0)]
+    assert requests(up) == [(GET_RATE, 0), (GET_STATE, 0), (GET_MAX, 0), (SET_RATE, HIGHEST), (SET_STATE, 1), (GET_STATE, 0)]
     assert (up["up"], up["claimed"], int(up["known_version"], 16)) == ("yes", "yes", D0)
     assert (int(up["clock_rate"]), int(up["clock_on"]), int(up["clock_asked"])) == (HIGHEST, 1, 7)
     assert int(up["axi"], 16) == AXI_MINOR1
@@ -85,7 +92,7 @@ def test_a_start_follows_the_hardwares_order(run):
 def test_a_stop_gives_everything_back(run):
     """The clock goes back to the rate and state it was found in, and the claim is released."""
     _, _, down, again = run("pi5-guest", "up", "down", "up")
-    assert tags(down) == [(SET_RATE, LOWEST), (SET_STATE, 0)]
+    assert requests(down) == [(SET_RATE, LOWEST), (SET_STATE, 0)]
     assert (down["up"], down["claimed"]) == ("no", "no")
     assert (int(down["clock_rate"]), int(down["clock_on"])) == (LOWEST, 0)
     assert (int(again["error"]), again["up"]) == (0, "yes")
@@ -94,7 +101,7 @@ def test_a_stop_gives_everything_back(run):
 def test_a_clock_found_running_keeps_running(run):
     """Another user's clock is not switched off under it."""
     _, _, _, down = run("pi5-guest", f"mailbox=0,{HIGHEST},1", "up", "down")
-    assert tags(down) == [(SET_RATE, HIGHEST)]
+    assert requests(down) == [(SET_RATE, HIGHEST)]
     assert (int(down["clock_rate"]), int(down["clock_on"])) == (HIGHEST, 1)
 
 
@@ -106,6 +113,7 @@ def test_a_clock_found_running_keeps_running(run):
     ((f"mailbox=2,{LOWEST},0",), TRANSPORT),            # the clock stays at the rate that reads as off
     ((f"mailbox=3,{LOWEST},0",), TRANSPORT),            # the firmware has no such clock
     ((f"mailbox=4,{LOWEST},0",), TRANSPORT),            # no mailbox.resource
+    ((f"mailbox=5,{LOWEST},0",), TRANSPORT),            # mailbox.resource 1.2
     (("held=1",), TRANSPORT),                           # another driver has the block
 ])
 def test_a_block_that_cannot_be_used_is_left_alone(run, words, error):
@@ -120,10 +128,16 @@ def test_a_block_that_cannot_be_used_is_left_alone(run, words, error):
     assert (up["forbids"], up["semaphores"]) == ("0", "0")
 
 
+def test_an_old_mailbox_is_not_called(run):
+    """mailbox.resource 1.2 ends before the calls of 1.3: a jump there would crash."""
+    *_, up = run("pi5-guest", f"mailbox=5,{LOWEST},0", "up")
+    assert requests(up) == []
+
+
 def test_a_translating_iommu_keeps_the_clock_off(run):
     """The check comes before the clock: the firmware is not asked anything."""
     _, _, up = run("pi5-guest", "iommu=1", "up")
-    assert tags(up) == []
+    assert requests(up) == []
 
 
 def test_a_tree_without_an_iommu_is_fine(run):
@@ -140,5 +154,5 @@ def test_the_table_has_the_chips_formats(run, version, writes):
     assert (int(rows["reads"], 16), int(rows["writes"], 16)) == (READS, writes)
     assert (int(rows["max_width"]), int(rows["max_height"])) == (4096, 2304)
     assert (rows["up"], rows["claimed"], int(rows["clock_rate"]), int(rows["clock_on"])) == ("no", "no", LOWEST, 0)
-    assert tags(rows)[-2:] == [(SET_RATE, LOWEST), (SET_STATE, 0)]
-    assert (int(again["rows"]), tags(again)) == (1, [])     # asked once
+    assert requests(rows)[-2:] == [(SET_RATE, LOWEST), (SET_STATE, 0)]
+    assert (int(again["rows"]), requests(again)) == (1, [])     # asked once

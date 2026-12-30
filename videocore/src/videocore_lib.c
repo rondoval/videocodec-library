@@ -117,7 +117,7 @@ static struct Library *LibInit(struct Library *lib asm("d0"), ULONG seglist asm(
 	base->SysBase = SysBase;
 	base->lib.lib_Revision = (UWORD)LIBRARY_REVISION;
 	APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
-	if (DeviceTreeBase == NULL || !DT_GetClock(DeviceTreeBase, &base->clock))
+	if (DeviceTreeBase == NULL || !CDT_GetClock(DeviceTreeBase, &base->clock))
 	{
 		Kprintf("[videocore] no clock in the device tree\n");
 		base_free(base);

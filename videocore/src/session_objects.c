@@ -82,6 +82,8 @@ void object_free(struct vc_session *session, struct vc_object *object)
 	struct ExecBase *SysBase = base->SysBase;
 	if (object->owned)
 		dma_free(base->mmal.pool, object->memory);
+	if (object->wide_owned)
+		dma_free(base->mmal.pool, object->wide);
 	FreeMem(object, sizeof(*object));
 }
 
@@ -565,7 +567,10 @@ LONG input_resolve(struct vc_session *session, BOOL isp_rows)
 void input_frame_shape(struct vc_session *session, struct vc_object *object)
 {
 	struct VCRect whole = rect_whole(session->params.Width, session->params.Height);
-	frame_set_geometry(object, &session->input_geometry, session->params.InputFormat, &whole);
+	if (session->narrows) /* the client's picture is the 10-bit one */
+		frame_set_geometry(object, &session->wide_geometry, VCF_NV12_10_COL128, &whole);
+	else
+		frame_set_geometry(object, &session->input_geometry, session->params.InputFormat, &whole);
 }
 
 /**
@@ -573,6 +578,7 @@ void input_frame_shape(struct vc_session *session, struct vc_object *object)
  * @session: the session, its input resolved and its input set empty
  *
  * Each is described as it is made, so the poll can hand it to the client.
+ * A narrowing session's get their 10-bit pictures too.
  *
  * Return: 0 or VCERR_NOMEM.
  */
@@ -582,7 +588,11 @@ LONG input_set_fill(struct vc_session *session)
 	u32 count = tag_count(session->params.InputCount, INPUT_PICTURES_DEFAULT);
 	LONG error = set_fill(session, set, TRUE, count, session->input_geometry.size);
 	for (u32 i = 0; i < set->count; i++)
+	{
+		if (session->narrows && error == 0)
+			error = narrow_own(session, set->objects[i]);
 		input_frame_shape(session, set->objects[i]);
+	}
 	return error;
 }
 
@@ -660,6 +670,8 @@ LONG input_frame_send(struct vc_session *session, struct vc_object *object, stru
 {
 	ULONG flags = (frame->Flags & VCFF_EndOfStream) ? MMAL_BUFFER_HEADER_FLAG_EOS : 0;
 	u32 length = (frame->Flags & VCFF_NoPicture) ? 0 : session->input_geometry.size;
+	if (session->narrows && length != 0)
+		narrow_send(session, object);
 	LONG error = object_send(session, object, length, flags, frame->Pts);
 	if (error == 0 && flags != 0)
 		session->end_sent = TRUE;

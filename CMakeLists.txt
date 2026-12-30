@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14.0)
-project(videocodec-library VERSION 0.9)
+project(videocodec-library VERSION 0.9 LANGUAGES C ASM) # ASM: videocore.codec's 10-bit pass (videocore/src/narrow.S)
 # The one version of the repository: every binary takes it (project(... VERSION
 # ${CMAKE_PROJECT_VERSION}) in its directory, the tools directly), the sources have no
 # number of their own and the SFDs carry none.  Bump it here only.
@@ -27,7 +27,7 @@ endif()
 # headers, dma_mem, the test harness).  vchiq.device's public header (devices/vchiq.h),
 # the Picasso96 API headers of the players and the datatypes headers come with the
 # toolchain image (amiga-build-container).
-find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: DT_GetClock(), DT_GetDebugPort(); 2.4: the test harness (Emu68Common::kv, emu68test); 2.3: prefs_open(), strfit(); 2.1: the dma-ranges/symbol/carve-out devtree helpers
+find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: CDT_GetClock(), CDT_GetDebugPort(); 2.4: the test harness (Emu68Common::kv, emu68test); 2.3: prefs_open(), strfit(); 2.1: the dma-ranges/symbol/carve-out devtree helpers
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/install" CACHE PATH "Install path" FORCE)
@@ -35,7 +35,9 @@ endif()
 
 # Sources built into more than one binary: a still picture's header (image_info.c),
 # for videocodec.library's VC_GetImageInfo(), videocore.codec's checks and
-# vcjpeg.datatype; the JPEG markers (jpeg.h).
+# vcjpeg.datatype; the JPEG markers (jpeg.h).  A picture's place in an output frame and a
+# change of the output tags (picture_place.c), for the backends that convert and for
+# videocodec.library's chain.
 set(VIDEOCODEC_SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared)
 
 # Built, never installed.  Before the debug definitions: nothing answers at the debug port under vamos.

@@ -44,6 +44,7 @@
 #ifndef SESSION_INTERNAL_H
 #define SESSION_INTERNAL_H
 
+#include <picture_place.h>
 #include <exec/types.h>
 #include <exec/lists.h>
 
@@ -105,6 +106,8 @@ struct vc_object
 	BOOL owned;                /* the backend's memory */
 	BOOL at_client;            /* in the client's hands */
 	BOOL handed;               /* a backend-owned input object the client was given */
+	APTR wide;                 /* a narrowing session's input frame: the 10-bit picture the client sees (session_narrow.c); else NULL */
+	BOOL wide_owned;           /* that picture is the backend's memory */
 	u32 flushes;               /* the session's flush count at its last send: back with a picture from before a later flush, it is stale */
 	u32 stamp;                 /* when it was last sent, or given to the client (profile tier) */
 };
@@ -191,6 +194,8 @@ struct vc_session
 	struct mmal_port *output_port; /* where output objects come back */
 	struct vc_set input_set, output_set; /* each side's objects: the backend's own, or the client's imported */
 	struct vc_geometry input_geometry; /* input pictures (encoder, converter) */
+	BOOL narrows;                      /* a converter that reads 10-bit columns: the 68k narrows each into an 8-bit picture for the ISP */
+	struct vc_geometry wide_geometry;  /* then: the 10-bit pictures' layout; input_geometry is the 8-bit pictures' */
 	struct VCStreamInfo stream; /* the stream's shape: a decoder's from FORMAT_CHANGED, a converter's input picture */
 	BOOL have_stream;           /* stream is filled in */
 	struct vc_shape shape;      /* the output frames' shape */
@@ -287,12 +292,6 @@ BOOL picture_geometry(ULONG format, u32 width, u32 height, u32 pitch, struct vc_
 /* Fill a video format: the encoding, the buffer's size, the visible picture, the frame rate */
 void video_format_set(struct mmal_format *format, u32 encoding, u32 width, u32 height, const struct VCRect *crop,
                       const struct VCRational *rate);
-/* The whole of a picture as a rectangle */
-struct VCRect rect_whole(u32 width, u32 height);
-/* Whether a rectangle is a non-empty part of a picture */
-BOOL rect_inside(const struct VCRect *rect, u32 width, u32 height);
-/* Whether two rectangles are the same */
-BOOL rect_equal(const struct VCRect *first, const struct VCRect *second);
 /* Describe a frame object to the client: its format, its layout, the visible picture */
 void frame_set_geometry(struct vc_object *object, const struct vc_geometry *geometry, ULONG format, const struct VCRect *crop);
 /* Describe a decoded native frame: the planes the VPU reported for it, else @geometry */
@@ -372,6 +371,12 @@ BOOL param_wants_isp(const struct VCSessionParams *params);
 LONG shape_resolve(struct vc_session *session);
 /* Create the ISP (or take a kept one) and check it writes the output format */
 LONG isp_open(struct vc_session *session);
+
+/* session_narrow.c: a converter that reads 10-bit columns */
+LONG narrow_resolve(struct vc_session *session);
+LONG narrow_own(struct vc_session *session, struct vc_object *object);
+LONG narrow_import(struct vc_session *session, struct vc_object *object);
+void narrow_send(struct vc_session *session, struct vc_object *object);
 /* A tunnel's ends take the stream's first shape; the ISP's output starts now or at the next poll */
 LONG isp_tunnel_prepare(struct vc_session *session, const struct mmal_format_change *change);
 /* Make the ISP's output side and run it: the whole tunnel at a decoder's first start, the port alone after a change */

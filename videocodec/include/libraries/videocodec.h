@@ -321,6 +321,8 @@ typedef long long VCTime; /* a timestamp in microseconds */
 #define VCCS_BT709 2      /* limited range, 16 to 235 */
 #define VCCS_JPEG 3       /* BT.601, full range: what the hardware converter makes of RGB, on the VideoCore */
 #define VCCS_BT709_Full 4 /* BT.709, full range */
+#define VCCS_BT2020 5      /* BT.2020 (non-constant luminance), limited range */
+#define VCCS_BT2020_Full 6 /* BT.2020 (non-constant luminance), full range */
 
 /* What a decoder may leave out (VCA_Skip) */
 #define VCSK_None 0         /* every picture */

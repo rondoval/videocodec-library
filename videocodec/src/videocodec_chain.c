@@ -23,6 +23,7 @@
  */
 #include <exec/memory.h>
 #include <memory.h>
+#include <picture_place.h>
 #include <videocodec_private.h>
 
 #define CHAIN_FRAMES_MAX 32       /* decoder frames a chain imports into its converter: a DPB of 16 and the client's few */
@@ -793,40 +794,6 @@ LONG chain_flush(struct VCSession *session)
 }
 
 /**
- * output_merge() - Merge a change of the output geometry into the converter's parameters.
- * @params:  the converter's parameters
- * @changes: the change, VCSPF_OutputGeometry set
- *
- * As a backend merges it (VCSPF_OutputGeometry): a field given replaces the
- * one kept, 0 keeps it; a new format or width without a pitch drops the
- * pitch kept; a destination rectangle and KeepAspect replace each other.
- */
-static void output_merge(struct VCSessionParams *params, const struct VCSessionParams *changes)
-{
-	if (changes->OutputFormat != 0)
-		params->OutputFormat = changes->OutputFormat;
-	if (changes->OutputWidth != 0)
-		params->OutputWidth = changes->OutputWidth;
-	if (changes->OutputHeight != 0)
-		params->OutputHeight = changes->OutputHeight;
-	if (changes->OutputPitch != 0)
-		params->OutputPitch = changes->OutputPitch;
-	else if (changes->OutputWidth != 0 || changes->OutputFormat != 0)
-		params->OutputPitch = 0;
-	if (changes->HaveDestRect)
-	{
-		params->DestRect = changes->DestRect;
-		params->HaveDestRect = 1;
-		params->KeepAspect = 0;
-	}
-	if (changes->KeepAspect)
-	{
-		params->KeepAspect = 1;
-		params->HaveDestRect = 0;
-	}
-}
-
-/**
  * chain_set_attrs() - Change a chained session (VC_SetAttrs()).
  * @session: the session
  * @params:  the change
@@ -841,7 +808,7 @@ LONG chain_set_attrs(struct VCSession *session, struct VCSessionParams *params)
 	struct vc_chain *chain = session->chain;
 	LONG err = chain->converter != NULL ? converter_set_attrs(session, params) : 0;
 	if (err == 0 && (params->Changed & VCSPF_OutputGeometry) != 0)
-		output_merge(&chain->converter_params, params);
+		picture_output_merge(&chain->converter_params, params);
 
 	if (params->SigTask == NULL && params->SigMask == 0)
 		return err;

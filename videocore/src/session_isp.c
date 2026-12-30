@@ -24,6 +24,9 @@
  * of 255 (docs/firmware-facts.md).  So the matrix turns the pictures' YCbCr
  * into the full-range BT.601 YCbCr of the same colour: the terms are that
  * map's times CCM_DENOMINATOR / 8, the offsets its times 32.
+ *
+ * Only the matrix: BT.2020's wider primaries and an HDR transfer curve are
+ * shown as if they were the screen's.
  */
 struct isp_matrix
 {
@@ -36,6 +39,8 @@ static const struct isp_matrix isp_matrices[] = {
     [VCCS_BT601] = {{9539, 0, 0, 0, 9326, 0, 0, 0, 9326}, {-596, -567, -567}},
     [VCCS_BT709] = {{9539, 947, 1829, 0, 9231, -1032, 0, -676, 9171}, {-1984, -4, -152}},
     [VCCS_BT709_Full] = {{8192, 832, 1606, 0, 8109, -906, 0, -594, 8056}, {-1219, 495, 365}},
+    [VCCS_BT2020] = {{9539, 1099, 984, 0, 9281, -555, 0, -784, 9107}, {-1638, -267, -65}},
+    [VCCS_BT2020_Full] = {{8192, 966, 864, 0, 8153, -488, 0, -689, 8000}, {-915, 264, 441}},
 };
 
 /* ---- the output shape ------------------------------------------------------------- */
@@ -67,60 +72,6 @@ BOOL param_wants_isp(const struct VCSessionParams *params)
 {
 	return param_output_format(params) != VCF_I420 || params->OutputWidth != 0 || params->OutputHeight != 0 || params->OutputPitch != 0 ||
 	       params->HaveDestRect || params->KeepAspect;
-}
-
-/**
- * shape_dest() - Where the picture goes in an output frame.
- * @params:     the session's parameters
- * @source_w:   the picture's width as shown, its pixels' aspect taken in (0 while unknown)
- * @source_h:   its height
- * @width:      the frame's width
- * @height:     its height
- * @row_pixels: pixels per row of the frame's buffer
- * @dest:       where the rectangle goes
- *
- * The tags it takes, and what each combination gives:
- *
- *   neither              the whole frame: the picture stretched to fill it
- *   VCA_DestRect         the client's rectangle, inside the frame's buffer
- *                        (@row_pixels wide, so it may reach past @width into
- *                        the pitch)
- *   VCA_KeepAspect       the picture fitted inside the whole frame with its
- *                        aspect as shown kept, centred, size and position even
- *   both                 as VCA_KeepAspect: the rectangle is ignored
- *
- * While the picture's size is unknown, VCA_KeepAspect falls back to the
- * other two; the shape is resolved again when the ISP's output is
- * configured, once the stream's shape is known.
- *
- * Return: 0, or VCERR_BADPARAM for a rectangle outside the frame's buffer.
- */
-static LONG shape_dest(const struct VCSessionParams *params, u32 source_w, u32 source_h, u32 width, u32 height, u32 row_pixels,
-                       struct VCRect *dest)
-{
-	if (params->KeepAspect && source_w != 0 && source_h != 0)
-	{
-		u32 fit_w = width, fit_h = source_h * width / source_w;
-		if (fit_h > height)
-		{
-			fit_h = height;
-			fit_w = source_w * height / source_h;
-		}
-		fit_w &= ~1u;
-		fit_h &= ~1u;
-		dest->X = (LONG)(((width - fit_w) / 2u) & ~1u);
-		dest->Y = (LONG)(((height - fit_h) / 2u) & ~1u);
-		dest->Width = (LONG)fit_w;
-		dest->Height = (LONG)fit_h;
-		return 0;
-	}
-	if (params->HaveDestRect)
-	{
-		*dest = params->DestRect;
-		return rect_inside(dest, row_pixels, height) ? 0 : VCERR_BADPARAM;
-	}
-	*dest = rect_whole(width, height);
-	return 0;
 }
 
 /**
@@ -234,7 +185,7 @@ LONG shape_resolve(struct vc_session *session)
 		return VCERR_BADPARAM;
 
 	struct VCRect dest;
-	LONG error = shape_dest(params, session->have_stream ? shown_width(&session->stream) : 0, source_h, width, height, row_pixels, &dest);
+	LONG error = picture_place(params, session->have_stream ? shown_width(&session->stream) : 0, source_h, width, height, row_pixels, &dest);
 	if (error != 0)
 		return error;
 
@@ -490,55 +441,6 @@ static LONG isp_output_restart(struct vc_session *session)
 }
 
 /**
- * same_output_request() - Whether two parameter sets ask for the same output.
- * @first:  one
- * @second: the other
- *
- * Return: TRUE if format, size, pitch and placement all match.
- */
-static BOOL same_output_request(const struct VCSessionParams *first, const struct VCSessionParams *second)
-{
-	return first->OutputFormat == second->OutputFormat && first->OutputWidth == second->OutputWidth &&
-	       first->OutputHeight == second->OutputHeight && first->OutputPitch == second->OutputPitch &&
-	       first->HaveDestRect == second->HaveDestRect && first->KeepAspect == second->KeepAspect &&
-	       rect_equal(&first->DestRect, &second->DestRect);
-}
-
-/**
- * geometry_merge() - Take the output tags a client set into a session's parameters.
- * @params:  the session's parameters
- * @changes: the output tags the client set; 0 for one it did not
- *
- * A field given replaces the one kept.  A new format or width without a
- * pitch drops the pitch kept; a destination rectangle and "keep the aspect"
- * replace each other.
- */
-static void geometry_merge(struct VCSessionParams *params, const struct VCSessionParams *changes)
-{
-	if (changes->OutputFormat != 0)
-		params->OutputFormat = changes->OutputFormat;
-	if (changes->OutputWidth != 0)
-		params->OutputWidth = changes->OutputWidth;
-	if (changes->OutputHeight != 0)
-		params->OutputHeight = changes->OutputHeight;
-	if (changes->OutputPitch != 0)
-		params->OutputPitch = changes->OutputPitch;
-	else if (changes->OutputWidth != 0 || changes->OutputFormat != 0)
-		params->OutputPitch = 0; /* a new width: the natural pitch again unless told */
-	if (changes->HaveDestRect)
-	{
-		params->DestRect = changes->DestRect;
-		params->HaveDestRect = 1;
-		params->KeepAspect = 0;
-	}
-	if (changes->KeepAspect)
-	{
-		params->KeepAspect = 1;
-		params->HaveDestRect = 0;
-	}
-}
-
-/**
  * isp_set_geometry() - A new output geometry for the ISP.
  * @session: a session with the ISP
  * @changes: the output tags the client set
@@ -556,9 +458,9 @@ static LONG isp_set_geometry(struct vc_session *session, const struct VCSessionP
 {
 	struct VCSessionParams *params = &session->params;
 	struct VCSessionParams before = *params;
-	geometry_merge(params, changes);
+	picture_output_merge(params, changes);
 
-	if (same_output_request(&before, params))
+	if (picture_output_same(&before, params))
 		return 0;
 
 	session->shape.resolved = FALSE;
@@ -668,7 +570,9 @@ static LONG converter_open(struct vc_session *session)
 	if (params->Codec != VCC_Raw)
 		return VCERR_UNSUPPORTED;
 
-	LONG error = input_resolve(session, TRUE);
+	LONG error = params->InputFormat == VCF_NV12_10_COL128 ? narrow_resolve(session) : 0;
+	if (error == 0)
+		error = input_resolve(session, TRUE);
 	if (error != 0)
 		return error;
 	if (!codec_reads(VCK_Converter, VCC_Raw, params->InputFormat))

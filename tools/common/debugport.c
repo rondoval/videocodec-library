@@ -32,7 +32,7 @@ static void putch(char c asm("d0"), APTR port asm("a3"))
  */
 void debugport_vprintf(const char *fmt, va_list ap)
 {
-	RawDoFmt((CONST_STRPTR)fmt, (APTR)ap, (void (*)())putch, DT_GetDebugPort(OpenResource((CONST_STRPTR) "devicetree.resource")));
+	RawDoFmt((CONST_STRPTR)fmt, (APTR)ap, (void (*)())putch, CDT_GetDebugPort(OpenResource((CONST_STRPTR) "devicetree.resource")));
 }
 
 /**

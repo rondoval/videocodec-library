@@ -213,6 +213,49 @@ static LONG session_parse(struct VideoCodecBase *base, struct TagItem *tags, str
 /* ---- sessions ----------------------------------------------------------------------- */
 
 /**
+ * session_choose() - A session's backend, the row that serves it and its chain, if it needs one.
+ * @base:         the library base, lock held
+ * @session:      the session's record: its backend and chain are set
+ * @params:       the client's parameters; with a chain, made the decoder's (chain_open())
+ * @backend_name: the backend the client asked for by name, or NULL
+ * @err:          where the error goes: 0, VCERR_NOBACKEND, or chain_open()'s
+ */
+static void session_choose(struct VideoCodecBase *base, struct VCSession *session, struct VCSessionParams *params,
+                           const char *backend_name, LONG *err)
+{
+	const struct VCCodecInfo *row = NULL;
+	vc_backends_load(base);
+	struct vc_choice want = {
+	    .codec = params->Codec,
+	    .tag = params->CodecTag,
+	    .kind = params->Kind,
+	    .use = VCCF_Session,
+	    .reads = params->Kind == VCK_Decoder ? 0u : vc_format_mask(params->InputFormat),
+	    /* a decoder gets a converter behind it for a format it does not write (videocodec_chain.c) */
+	    .writes = params->Kind == VCK_Decoder ? 0u : vc_format_mask(params->OutputFormat),
+	};
+	session->backend = vc_backend_choose(base, &want, backend_name, &row);
+	*err = session->backend != NULL ? 0 : VCERR_NOBACKEND;
+	if (session->backend == NULL)
+		return;
+	if (params->Kind == VCK_Decoder)
+	{
+		/*
+		 * A decoder can have several rows, such as one for 8-bit and one for
+		 * 10-bit pictures, each with its own output formats.  The choice above
+		 * ignored the output format, so its row may lack the one asked for.
+		 * If another row has it, use that row: the decoder then writes the
+		 * format itself, and no converter is needed.
+		 */
+		const struct VCCodecInfo *own = vc_backend_row_writing(session->backend, &want, vc_format_mask(params->OutputFormat));
+		if (own != NULL)
+			row = own;
+	}
+	/* a converter behind the decoder when the row lacks the format asked */
+	session->chain = chain_open(base, params, session->backend, row, err);
+}
+
+/**
  * session_open() - Open a session on the backend that should serve it.
  * @base:         the library base
  * @params:       the parsed parameters; a SigMask without a SigTask gets the caller's task
@@ -238,22 +281,8 @@ static struct VCSession *session_open(struct VideoCodecBase *base, struct VCSess
 		*err = VCERR_NOMEM;
 		return NULL;
 	}
-	const struct VCCodecInfo *row = NULL;
 	ObtainSemaphore(&base->lock);
-	vc_backends_load(base);
-	struct vc_choice want = {
-	    .codec = params->Codec,
-	    .tag = params->CodecTag,
-	    .kind = params->Kind,
-	    .use = VCCF_Session,
-	    .reads = params->Kind == VCK_Decoder ? 0u : vc_format_mask(params->InputFormat),
-	    /* a decoder gets a converter behind it for a format it does not write (videocodec_chain.c) */
-	    .writes = params->Kind == VCK_Decoder ? 0u : vc_format_mask(params->OutputFormat),
-	};
-	session->backend = vc_backend_choose(base, &want, backend_name, &row);
-	*err = session->backend != NULL ? 0 : VCERR_NOBACKEND;
-	if (session->backend != NULL)
-		session->chain = chain_open(base, params, session->backend, row, err); /* a converter behind the decoder when the row lacks the format asked */
+	session_choose(base, session, params, backend_name, err);
 	ReleaseSemaphore(&base->lock);
 	if (*err == 0)
 	{

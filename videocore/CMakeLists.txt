@@ -20,6 +20,9 @@ add_executable(videocore_codec
     src/session_objects.c
     src/session_formats.c
     src/session_isp.c
+    src/session_narrow.c
+    src/narrow_picture.c
+    src/narrow.S
     src/session_decoder.c
     src/h264_sps.c
     src/session_still.c
@@ -29,6 +32,7 @@ add_executable(videocore_codec
     src/videocore_image.c
     src/videocore_gencmd.c
     ${VIDEOCODEC_SHARED_DIR}/image_info.c
+    ${VIDEOCODEC_SHARED_DIR}/picture_place.c
 )
 target_compile_definitions(videocore_codec PRIVATE
     LIBRARY_IDSTRING="${VIDEOCORE_VERSTRING}"

@@ -123,6 +123,8 @@ BOOL vc_row_takes(const struct VCCodecInfo *row, const struct vc_choice *want); 
 /* the backend of a session, an image call or a chain's converter, with the row that won */
 struct vc_backend *vc_backend_choose(struct VideoCodecBase *base, const struct vc_choice *want, const char *name,
                                      const struct VCCodecInfo **row);
+/* the chosen backend's row that itself writes a format a decoder session asked for by name, or NULL */
+const struct VCCodecInfo *vc_backend_row_writing(const struct vc_backend *backend, const struct vc_choice *want, ULONG format);
 
 /* videocodec_tags.c */
 ULONG vc_tag_fold(ULONG tag); /* a FourCC's letters in upper case */

@@ -127,11 +127,13 @@ static const char *const color_space_names[] = {
     [VCCS_BT709] = "BT709",
     [VCCS_JPEG] = "JPEG",
     [VCCS_BT709_Full] = "BT709FULL",
+    [VCCS_BT2020] = "BT2020",
+    [VCCS_BT2020_Full] = "BT2020FULL",
 };
 
 /**
  * color_space_of_name() - The colour space a name gives, any case.
- * @name: BT601, BT709, JPEG or BT709FULL; NULL for none given
+ * @name: BT601, BT709, JPEG, BT709FULL, BT2020 or BT2020FULL; NULL for none given
  *
  * Return: VCCS_*, VCCS_Unknown for NULL, COLOR_SPACE_UNNAMED for a name this does not know.
  */

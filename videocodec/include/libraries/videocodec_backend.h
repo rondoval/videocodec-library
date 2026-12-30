@@ -151,6 +151,7 @@ struct VCSessionParams
 #define VC_MATRIX_UNSPECIFIED 2 /* also what a stream without the field means */
 #define VC_MATRIX_BT470BG 5     /* BT.601's, 625 lines */
 #define VC_MATRIX_SMPTE170M 6   /* BT.601's, 525 lines */
+#define VC_MATRIX_BT2020_NCL 9  /* BT.2020's, non-constant luminance */
 
 #define VC_HD_ROWS 720 /* from this many rows up a picture that names no matrix is taken as BT.709 */
 
@@ -161,16 +162,33 @@ struct VCSessionParams
  * @rows:       the picture's rows
  *
  * A matrix this API has no name for is guessed like a missing one: BT.709
- * from VC_HD_ROWS rows up, BT.601 below, as players do.
+ * from VC_HD_ROWS rows up, BT.601 below, as players do.  BT.2020 is never
+ * guessed: a stream has it only by name.
  *
  * Return: VCCS_*, never VCCS_Unknown.
  */
 static inline ULONG VC_ColorSpaceOf(ULONG matrix, BOOL full_range, ULONG rows)
 {
-	BOOL bt601 = matrix == VC_MATRIX_BT470BG || matrix == VC_MATRIX_SMPTE170M;
-	BOOL bt709 = matrix == VC_MATRIX_BT709 || (!bt601 && rows >= VC_HD_ROWS);
+	BOOL bt709; /* BT.709, or else BT.601 */
+
+	switch (matrix)
+	{
+	case VC_MATRIX_BT2020_NCL:
+		return full_range ? VCCS_BT2020_Full : VCCS_BT2020;
+	case VC_MATRIX_BT709:
+		bt709 = TRUE;
+		break;
+	case VC_MATRIX_BT470BG:
+	case VC_MATRIX_SMPTE170M:
+		bt709 = FALSE;
+		break;
+	default: /* no matrix, or one without a VCCS_*: guess by the size */
+		bt709 = rows >= VC_HD_ROWS;
+		break;
+	}
+
 	if (full_range)
-		return bt709 ? VCCS_BT709_Full : VCCS_JPEG;
+		return bt709 ? VCCS_BT709_Full : VCCS_JPEG; /* VCCS_JPEG is BT.601's full range */
 	return bt709 ? VCCS_BT709 : VCCS_BT601;
 }
 

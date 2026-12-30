@@ -482,6 +482,28 @@ struct vc_backend *vc_backend_choose(struct VideoCodecBase *base, const struct v
 	return best;
 }
 
+/**
+ * vc_backend_row_writing() - A backend's row for a choice that writes a format itself.
+ * @backend: the backend that won the choice
+ * @want:    the choice
+ * @format:  VCF_MASK() of the format asked for
+ *
+ * A decoder with a row for each bit depth writes another format from each:
+ * a program that asks for one of them by name means that row, whichever the
+ * choice took first.
+ *
+ * Return: the first of the backend's rows that serves @want and lists
+ * @format among what it writes, or NULL.
+ */
+const struct VCCodecInfo *vc_backend_row_writing(const struct vc_backend *backend, const struct vc_choice *want, ULONG format)
+{
+	ULONG tag = vc_tag_fold(want->tag);
+	for (ULONG i = 0; i < backend->ncaps; i++)
+		if (row_serves(&backend->caps[i], want, tag) && (backend->caps[i].OutputFormats & format) != 0)
+			return &backend->caps[i];
+	return NULL;
+}
+
 /* ---- LVOs -------------------------------------------------------------------------- */
 
 /**

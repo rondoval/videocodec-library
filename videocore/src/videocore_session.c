@@ -658,9 +658,16 @@ struct VCFrame *session_import_frame(struct vc_session *session, ULONG side, APT
 
 	if (side == VCS_Input)
 	{
-		struct vc_object *object = object_import(session, side, TRUE, data, session->input_geometry.size);
+		u32 size = session->narrows ? session->wide_geometry.size : session->input_geometry.size;
+		struct vc_object *object = object_import(session, side, TRUE, data, size);
 		if (object == NULL)
 			return NULL;
+		if (session->narrows && narrow_import(session, object) != 0)
+		{
+			session->input_set.count--; /* the newest: object_import() put it last */
+			object_free(session, object);
+			return NULL;
+		}
 		input_frame_shape(session, object);
 		return &object->pub.frame;
 	}

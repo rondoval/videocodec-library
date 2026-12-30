@@ -93,7 +93,9 @@ u32 format_bytes_per_pixel(ULONG format)
  * color_space_mmal() - The MMAL colour space of a VCCS_*.
  * @space: VCCS_*
  *
- * MMAL has no full-range BT.709: that goes as BT.709, its matrix.
+ * MMAL has no full-range BT.709: that goes as BT.709, its matrix.  It has
+ * no BT.2020 either: that goes as unknown, and the ISP's custom matrix does
+ * the conversion (session_isp.c).
  *
  * Return: MMAL_COLOR_SPACE_*, unknown for anything else.
  */
@@ -332,47 +334,6 @@ void video_format_set(struct mmal_format *format, u32 encoding, u32 width, u32 h
 	format->es.video.frame_rate.den = rate->Den != 0 ? rate->Den : 1;
 	format->es.video.par.num = 1;
 	format->es.video.par.den = 1;
-}
-
-/* ---- rectangles ------------------------------------------------------------------ */
-
-/**
- * rect_whole() - The whole of a picture as a rectangle.
- * @width:  its width
- * @height: its height
- *
- * Return: the rectangle at 0,0.
- */
-struct VCRect rect_whole(u32 width, u32 height)
-{
-	struct VCRect rect = {0, 0, (LONG)width, (LONG)height};
-	return rect;
-}
-
-/**
- * rect_inside() - Whether a rectangle is a non-empty part of a picture.
- * @rect:   the rectangle
- * @width:  the picture's width
- * @height: its height
- *
- * Return: TRUE if it is not empty and lies within the picture.
- */
-BOOL rect_inside(const struct VCRect *rect, u32 width, u32 height)
-{
-	return rect->X >= 0 && rect->Y >= 0 && rect->Width > 0 && rect->Height > 0 && (u32)(rect->X + rect->Width) <= width &&
-	       (u32)(rect->Y + rect->Height) <= height;
-}
-
-/**
- * rect_equal() - Whether two rectangles are the same.
- * @first:  one
- * @second: the other
- *
- * Return: TRUE if place and size match.
- */
-BOOL rect_equal(const struct VCRect *first, const struct VCRect *second)
-{
-	return first->X == second->X && first->Y == second->Y && first->Width == second->Width && first->Height == second->Height;
 }
 
 /* ---- frames ---------------------------------------------------------------------- */

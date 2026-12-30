@@ -36,6 +36,7 @@ add_executable(videocodec_library
     src/videocodec_image.c
     src/videocodec_tags.c
     ${VIDEOCODEC_SHARED_DIR}/image_info.c
+    ${VIDEOCODEC_SHARED_DIR}/picture_place.c
 )
 target_compile_definitions(videocodec_library PRIVATE
     LIBRARY_IDSTRING="${VIDEOCODEC_VERSTRING}"

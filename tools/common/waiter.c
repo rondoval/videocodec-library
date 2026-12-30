@@ -26,7 +26,7 @@ BOOL waiter_open(struct waiter *w)
 	w->task = FindTask(NULL);
 	w->sig = AllocSignal(-1);
 	APTR tree = OpenResource((CONST_STRPTR) "devicetree.resource");
-	if (tree != NULL && DT_GetClock(tree, &w->clock) && w->sig != -1 && drv_timer_open(&w->timer, SysBase))
+	if (tree != NULL && CDT_GetClock(tree, &w->clock) && w->sig != -1 && drv_timer_open(&w->timer, SysBase))
 		return TRUE;
 	waiter_close(w);
 	return FALSE;

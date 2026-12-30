@@ -18,8 +18,9 @@
 #define CONVERTER_FORMATS                                                                                                  \
 	(PIPELINE_FORMATS | VCF_MASK(VCF_NV12) | VCF_MASK(VCF_NV21) | VCF_MASK(VCF_I422) | VCF_MASK(VCF_YUYV) |              \
 	 VCF_MASK(VCF_UYVY) | VCF_MASK(VCF_YVYU) | VCF_MASK(VCF_VYUY) | VCF_MASK(VCF_RGBX32) | VCF_MASK(VCF_BGRX32))
-/* One way only: it reads the H.265 decoder's column frames, and writes YV12 (it would read its chroma planes swapped) */
-#define CONVERTER_READS (CONVERTER_FORMATS | VCF_MASK(VCF_NV12_COL128))
+/* One way only: it reads the H.265 decoder's column frames, the 10-bit ones in sessions only, where the 68k narrows them
+   first (session_narrow.c); and writes YV12 (it would read its chroma planes swapped) */
+#define CONVERTER_READS (CONVERTER_FORMATS | VCF_MASK(VCF_NV12_COL128) | VCF_MASK(VCF_NV12_10_COL128))
 #define CONVERTER_WRITES (CONVERTER_FORMATS | VCF_MASK(VCF_YV12))
 #define JPEG_ENCODER_READS (VCF_MASK(VCF_I420) | VCF_MASK(VCF_RGBA32))
 
@@ -100,8 +101,8 @@ BOOL codec_reads(ULONG kind, ULONG codec, ULONG format)
  */
 BOOL vpu_present(APTR DeviceTreeBase)
 {
-	return DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2711-vchiq", DT_STATUS_OKAY) != NULL || /* Pi 4, CM4 */
-	       DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2836-vchiq", DT_STATUS_OKAY) != NULL;   /* Pi 3, Zero 2 W */
+	return CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2711-vchiq", DT_STATUS_OKAY) != NULL || /* Pi 4, CM4 */
+	       CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2836-vchiq", DT_STATUS_OKAY) != NULL;   /* Pi 3, Zero 2 W */
 }
 
 /**

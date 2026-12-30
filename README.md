@@ -4,9 +4,10 @@
 > the downloadable `.lha`, its Install script and the bundled documentation are
 > published there. This repository is source-only and versioned via git tags.
 
-Hardware video and JPEG pictures for AmigaOS on a PiStorm with a Raspberry Pi 4
-or CM4. The Pi's VideoCore chip does the work and the 68k stays almost idle: a
-1080p video goes straight into your RTG screen without the 68k touching a pixel.
+Hardware video and pictures for AmigaOS on a PiStorm. The Pi's own video
+hardware does the work and the 68k stays almost idle: a 1080p video goes straight
+into your RTG screen without the 68k touching a pixel. What works depends on the
+Pi: see [What works on which Pi](#what-works-on-which-pi).
 
 > **Experimental.** It has run on real hardware in a scripted test cycle, but
 > expect rough edges: see [Known limitations](#known-limitations).
@@ -15,44 +16,94 @@ or CM4. The Pi's VideoCore chip does the work and the 68k stays almost idle: a
 
 ## What you get
 
-- **Hardware video.** The VideoCore decodes H.264 and MJPEG and scales each
-  picture to the screen. [Kinora](#playing-a-video), the film player these
-  libraries come with, plays videos through it with their sound.
+- **Hardware video** for [Kinora](#playing-a-video), the film player these
+  libraries come with, and for any other program that uses them.
 - **Faster JPEG pictures in every program.** `vcjpeg.datatype` decodes large
-  JPEGs on the VideoCore for MultiView, Workbench and anything else that loads
+  JPEGs in hardware for MultiView, Workbench and anything else that loads
   pictures through datatypes.
 - **Screen recording.** `VCGrab` records an RTG screen to an MKV file and grabs
-  stills, the VideoCore doing the work and the Amiga carrying on undisturbed.
+  stills while the Amiga carries on undisturbed.
 - **`VCInfo`** checks the video setup and says what to fix.
-- **`videocodec.library`** gives programs all of this and more: decoding JPEG,
-  PNG, GIF, BMP, TGA and PPM pictures, encoding H.264 and JPEG, scaling and
-  converting pictures.
+- **`videocodec.library`** gives programs all of this and more: decoding and
+  encoding pictures, encoding H.264, scaling and converting pictures.
+
+---
+
+## What works on which Pi
+
+| | Pi 4, CM4 | Pi 5 | Pi 3 (untested) |
+|---|---|---|---|
+| **H.264 video,** 8-bit, up to 1920x1080 at 60 fps | yes | no (1) | yes |
+| **MJPEG video,** up to 4096x1920 | yes | no | yes |
+| **H.265 video,** 8-bit and 10-bit, up to 4096x2304 | yes (2) | yes | no |
+| **Screens** that video goes straight to | 16, 24 and 32 bits | 24 and 32 bits | 16, 24 and 32 bits |
+| **`vcjpeg.datatype`** | yes | no (3) | yes |
+| **`VCGrab`** | yes | no | yes |
+| **For programs:** decoding JPEG, PNG, GIF, BMP, TGA and PPM pictures, encoding H.264 and JPEG | yes | no | yes |
+| **For programs:** scaling and converting pictures | yes | from I420 and the H.265 decoder's formats to RGB | yes |
+
+1. The Pi 5 has no H.264 decoder. Kinora decodes H.264 up to 720x576 on the 68k
+   there.
+2. A 10-bit film costs the 68k about 6 ms a picture at 1080p and about 25 ms at
+   4K, so a 10-bit 4K film may not reach its full rate.
+3. It does no harm there: the JPEG datatype you have loads the pictures.
+
+10-bit films are shown at 8 bits on every Pi. The Pi 5 was tested with the newer
+version of its chip (BCM2712 D0); the older one (C0) is supported but untested.
+
+The difference comes from the hardware. A Pi 3, Pi 4 or CM4 has a VideoCore with
+codecs of its own, and the Pi 4, CM4 and Pi 5 have a separate H.265 decoder. The
+Pi 5's VideoCore has no codecs, so its image processor brings the H.265 pictures
+to the screen. Each part has its own codec driver:
+
+| Codec driver | Hardware | Used on |
+|---|---|---|
+| `videocore.codec` | the VideoCore: everything but H.265 decoding | Pi 3, Pi 4, CM4 |
+| `rpivid.codec` | the H.265 decoder | Pi 4, CM4, Pi 5 |
+| `pisp.codec` | the Pi 5's image processor: scales and converts H.265 pictures | Pi 5 |
+
+All three are installed on every machine. A driver whose hardware is missing
+offers nothing, which is no error.
 
 ---
 
 ## Requirements
 
-- A **Raspberry Pi 4 or CM4** on a PiStorm. (Pi 3 support is written but
-  untested.)
-- **Emu68 26.0 or newer**: older releases do not have the `cma` overlay.
-- **`vchiq.device`**, the link to the VideoCore, from the
-  [Emu68 driver stack](https://github.com/rondoval/emu68-driver-stack): its
-  Install script puts it in `DEVS:`, with `VCHIQInfo`, which checks the link.
+| | Pi 3, Pi 4, CM4 | Pi 5 |
+|---|---|---|
+| **Emu68** | 26.0 or newer | newer than 26.0, with `mailbox.resource` 1.3 and the `guest-ranges` property in its device tree |
+| **`vchiq.device`** | needed | not needed |
+| **`dtoverlay=cma`** in `config.txt` | needed | not needed |
+| **`dtoverlay=videocore,mem=32`** in `config.txt` | for full-screen video | for full-screen video |
+| **`gpu_mem`** in `config.txt` | optional | not needed |
+
+On every Pi:
+
 - **AmigaOS 3.x**; `vcjpeg.datatype` needs AmigaOS 3.2.
 - **Picasso96 and an RTG screen** for video.
 
-And these lines in `config.txt` on the Pi's boot partition:
+`vchiq.device` is the link to the VideoCore. It comes with the
+[Emu68 driver stack](https://github.com/rondoval/emu68-driver-stack), whose
+Install script puts it in `DEVS:`, with `VCHIQInfo`, which checks the link.
 
-| Line | What it is for |
-|---|---|
-| `dtoverlay=cma` | Always needed: the memory shared with the VideoCore. `vchiq.device` keeps one 336 KiB block there, and Emu68 makes the zone in whole 2 MiB, so `dtoverlay=cma,size=2` is enough and the default 4 MiB is plenty. The zone, and a 2 MiB gap beside it, come out of the Fast RAM below 1 GiB. |
-| `dtoverlay=videocore,mem=32` | Full-screen video at 24 or 32 bits. With Emu68's default 16 MiB, 1080p plays at about 17 fps. |
-| `gpu_mem=128` | Optional. The default of 76 plays one 1080p video with up to about 10 reference frames (most have 4 or fewer), or records a 1080p screen, and decodes JPEGs up to about 24 megapixels. 128 adds a second video, a video during a recording, up to 16 reference frames, and JPEGs up to about 60 megapixels. Two videos of 16 reference frames need 164. |
+### Settings in `config.txt`
 
-Emu68 reads `config.txt` only when the Pi starts, so press Ctrl-Amiga-Amiga or
-power-cycle after changing it. Memory given to `gpu_mem` is taken from the
-Amiga: 128 costs it 52 MiB of Fast RAM. `VCInfo` shows what is free: `gpu_mem` less 25 MiB when nothing plays. A
-1080p video uses about 30 MiB, 68 with 16 reference frames, and recording a 1080p screen about 33.
+The file is on the Pi's boot partition. A Pi 5 needs only the `videocore` line:
+the other two are for the VideoCore's codecs, which it does not have.
+
+| Line | Set it on | What it is for |
+|---|---|---|
+| `dtoverlay=cma` | Pi 3, Pi 4, CM4 | The memory shared with the VideoCore. `vchiq.device` keeps one 336 KiB block there, and Emu68 makes the zone in whole 2 MiB, so `dtoverlay=cma,size=2` is enough and the default 4 MiB is plenty. The zone, and a 2 MiB gap beside it, come out of the Fast RAM below 1 GiB. |
+| `dtoverlay=videocore,mem=32` | every Pi | The graphics card's memory, for full-screen video at 24 or 32 bits. With Emu68's default 16 MiB, 1080p plays at about 17 fps. |
+| `gpu_mem=128` | Pi 3, Pi 4, CM4, if you need more than the default | The VideoCore's own memory. The default of 76 plays one 1080p video with up to about 10 reference frames (most have 4 or fewer), or records a 1080p screen, and decodes JPEGs up to about 24 megapixels. 128 adds a second video, a video during a recording, up to 16 reference frames, and JPEGs up to about 60 megapixels. Two videos of 16 reference frames need 164. |
+
+`config.txt` is read only when the Pi starts, so press Ctrl-Amiga-Amiga or
+power-cycle after changing it.
+
+Memory given to `gpu_mem` is taken from the Amiga: 128 costs it 52 MiB of Fast
+RAM. `VCInfo` shows what is free: `gpu_mem` less 25 MiB when nothing plays. A
+1080p video uses about 30 MiB, 68 with 16 reference frames, and recording a 1080p
+screen about 33.
 
 ---
 
@@ -60,15 +111,13 @@ Amiga: 128 costs it 52 MiB of Fast RAM. `VCInfo` shows what is free: `gpu_mem` l
 
 Kinora's Install script installs the video libraries, with the player or on
 their own. `vcjpeg.datatype` and `VCGrab` are parts of their own: tick them if
-you want them. `vchiq.device` must be there first, from the driver stack's
-Install script.
+you want them. They do nothing on a Pi 5. On the other Pis `vchiq.device` must be
+there first, from the driver stack's Install script.
 
 | File | Installed to |
 |---|---|
 | `videocodec.library` | `LIBS:` |
-| `videocore.codec`, for the VideoCore | `LIBS:videocodec/` |
-| `pisp.codec`, for the Pi 5's image processor | `LIBS:videocodec/` |
-| `rpivid.codec`, the H.265 driver ([rpivid-codec](https://github.com/rondoval/rpivid-codec)) | `LIBS:videocodec/` |
+| `videocore.codec`, `pisp.codec` and `rpivid.codec` (from [rpivid-codec](https://github.com/rondoval/rpivid-codec)) | `LIBS:videocodec/` |
 | `VCInfo` | `C:` |
 | `VCGrab` and its icon (if ticked) | `SYS:Tools/Commodities/` |
 | `vcjpeg.datatype` (if ticked) | `SYS:Classes/DataTypes/` |
@@ -88,9 +137,10 @@ VCInfo
 ```
 
 It checks the library and each codec driver, opens a video session of each,
-says what to fix, and ends with `PASS`. When the VideoCore does not answer it
-sends you to `VCHIQInfo`, the driver stack's check of the link. `VCInfo CODECS`
-lists what the hardware can do.
+says what to fix, and ends with `PASS`. A driver with 0 codecs is one that this
+Pi has no hardware for. When the VideoCore does not answer, it sends you to
+`VCHIQInfo`, the driver stack's check of the link. `VCInfo CODECS` lists what the
+hardware can do.
 
 ---
 
@@ -101,10 +151,16 @@ plays video files (Matroska, MP4 and QuickTime, MPEG transport streams) with
 their sound and subtitles, the pictures decoded through `videocodec.library`.
 Its README has what it plays and how to install it.
 
-The VideoCore takes 8-bit H.264 up to 1920x1080, or 1080x1920 upright, and
-keeps up with 1080p at 60 fps, and MJPEG up to 4096 wide and 1920 tall. Larger
-and 10-bit H.264 it refuses (error `-8`). H.265 goes to `rpivid.codec`, on the
-HEVC block of a Pi 4 or CM4: its README has what it plays. Re-encode the rest on a PC (`scale=-2:1920` for an upright one):
+[What works on which Pi](#what-works-on-which-pi) has the formats and sizes. In
+more detail:
+
+- **H.264:** upright video up to 1080x1920 plays too. The VideoCore refuses larger
+  and 10-bit H.264 (error `-8`).
+- **H.265:** the README of [rpivid-codec](https://github.com/rondoval/rpivid-codec)
+  has the limits, the speed and the memory it needs.
+
+Re-encode the rest on a PC (`scale=-2:1920` for an upright one). This makes an
+H.264 file, for a Pi 3, Pi 4 or CM4:
 
 ```sh
 ffmpeg -i video.mp4 -vf scale=1920:-2 -c:v libx264 -pix_fmt yuv420p -crf 20 -c:a copy video-1080p.mp4
@@ -113,6 +169,8 @@ ffmpeg -i video.mp4 -vf scale=1920:-2 -c:v libx264 -pix_fmt yuv420p -crf 20 -c:a
 ---
 
 ## Recording the screen
+
+This needs the VideoCore's encoder, so it does not work on a Pi 5.
 
 `VCGrab` is a commodity in `SYS:Tools/Commodities`. Double-click its icon, or
 put a copy in `SYS:WBStartup` to have it ready after every boot. Ctrl-Alt-R then
@@ -175,8 +233,9 @@ Amiga is drawing just as a picture is taken, that picture can show a tear.
 
 ## Pictures
 
-`vcjpeg.datatype` takes baseline JPEGs of about 2 megapixels and more, where
-the VideoCore beats the 68k. The time to load a picture on a Pi 4 at
+On a Pi 5 every picture stays with the JPEG datatype you have. On the other Pis
+`vcjpeg.datatype` takes baseline JPEGs of about 2 megapixels and more, where the
+VideoCore beats the 68k. The time to load a picture on a Pi 4 at
 `gpu_mem=192`, against AmiKit's `jfif.datatype`:
 
 | Picture | `jfif.datatype` | `vcjpeg.datatype` |
@@ -205,9 +264,6 @@ the line in `S:User-Startup` does that. Delete the line and reboot to go back.
   going, but most of its frames come late.
 - BT.2020 films (most 4K and HDR films) look pale: their wide colours and HDR
   curve are not converted.
-- **On a Raspberry Pi 5** H.265 has a picture on 24- and 32-bit screens only, as
-  the image processor writes no 16-bit pixels. The older Pi 5 chip (BCM2712 C0)
-  is supported but untested.
 - If the VideoCore stops answering (a video freezes, a picture fails with
   error `-7`), press Ctrl-Amiga-Amiga. That restarts the Pi and the VideoCore
   with it; `C:Reboot` restarts only the 68k. A crash during a video or a
@@ -219,10 +275,13 @@ the line in `S:User-Startup` does that. Delete the line and reboot to go back.
 
 | Symptom | Cause and cure |
 |---|---|
+| Error `-3` as a video starts | No codec driver plays this video on your Pi: see [What works on which Pi](#what-works-on-which-pi). If the table says yes, `VCInfo` shows which driver is missing or has 0 codecs. |
+| `VCInfo` shows a driver with 0 codecs, but this Pi has the hardware | Emu68 is too old for the driver: see [Requirements](#requirements). |
+| Error `-6` as an H.265 video starts on a Pi 5 | The screen has 16 bits. Use a 24- or 32-bit screen. |
 | `VCInfo` says the VideoCore does not answer | Run `VCHIQInfo`: it checks the link and says what to fix. |
 | `VCHIQInfo` says `cma.resource missing` | Add `dtoverlay=cma` to `config.txt`. |
 | The VideoCore connection does not come back after a reboot, or after `Avail FLUSH` during a video | Press Ctrl-Amiga-Amiga. If it still does not come back, power off and on. The firmware starts its side of the connection only once per Pi start, and it cannot always be taken over. |
-| Error `-8` as a video starts | The video is 10-bit, 4:2:2 or too large. Re-encode it (see [Playing a video](#playing-a-video)). |
+| Error `-8` as a video starts | The H.264 video is 10-bit, 4:2:2 or too large. Re-encode it (see [Playing a video](#playing-a-video)). |
 | Error `-2` as a video starts | The VideoCore is out of memory: a second video, one with many reference frames, or a video during a recording. Close the other video, or set `gpu_mem=128` in `config.txt`; `VCInfo` shows what is free. |
 | Colours banded on a 16-bit screen | The hardware does not dither. Play on a 24- or 32-bit screen. |
 

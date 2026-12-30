@@ -444,8 +444,8 @@ ULONG record_pass(struct record *r, ULONG extra)
 
 /**
  * encoder_limits() - Read the largest picture the H.264 encoder takes.
- * @width:  where the width goes
- * @height: where the height goes
+ * @width:  where the width goes, 0 with no encoder (a Pi 5 has none)
+ * @height: where the height goes, 0 likewise
  */
 void encoder_limits(ULONG *width, ULONG *height)
 {
@@ -475,6 +475,11 @@ static BOOL picture_size(struct record *r)
 {
 	ULONG max_w, max_h;
 	encoder_limits(&max_w, &max_h);
+	if (max_w == 0 || max_h == 0)
+	{
+		grab_error("cannot record", VCERR_NOBACKEND);
+		return FALSE;
+	}
 	ULONG w = r->params->width, h = r->params->height;
 	if (w > max_w || h > max_h)
 	{

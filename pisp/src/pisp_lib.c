@@ -115,7 +115,7 @@ static struct Library *LibInit(struct Library *lib asm("d0"), ULONG seglist asm(
 		return NULL;
 	}
 	dma_mem_init(&base->ram, SysBase);
-	base->block_found = pisp_locate(base->DeviceTreeBase, &base->ram, &base->block);
+	base->block_found = pisp_locate(SysBase, base->DeviceTreeBase, &base->ram, &base->block);
 	InitSemaphore(&base->lifecycle_lock);
 	InitSemaphore(&base->lock);
 	_NewMinList(&base->sessions);

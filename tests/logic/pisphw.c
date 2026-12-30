@@ -214,9 +214,9 @@ static BOOL step_tree(void *context, const char *prefix, const char *operands)
 	base->DeviceTreeBase = operands != NULL ? logic_devicetree_file(operands) : NULL;
 	if (base->DeviceTreeBase == NULL)
 		return FALSE;
+	base->block_found = pisp_locate(base->SysBase, base->DeviceTreeBase, &base->ram, block);
 	/* the fake exec knows one resource: from here on the mailbox, the tree is used through its base */
 	logic_resource("mailbox.resource", model.mode == MAILBOX_NONE ? NULL : model.mailbox);
-	base->block_found = pisp_locate(base->DeviceTreeBase, &base->ram, block);
 	logic_print_flag(prefix, ".found", base->block_found);
 	if (!base->block_found)
 		return TRUE;

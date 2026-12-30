@@ -2,7 +2,7 @@
 /*
  * table.c - the logic tier's program for videocore.codec's table
  * (videocore_codecs.c): empty on a machine whose device tree has no link to
- * the VPU.
+ * the VPU, or whose Emu68 has no cache range opcodes.
  *
  *     LogicTable tree=<file> rows
  *
@@ -45,7 +45,7 @@ static BOOL step_tree(void *context, const char *prefix, const char *operands)
 	APTR tree = operands != NULL ? logic_devicetree_file(operands) : NULL;
 	if (tree == NULL)
 		return FALSE;
-	base->vpu_found = vpu_present(tree);
+	base->vpu_usable = vpu_usable(base->SysBase, tree);
 	return TRUE;
 }
 

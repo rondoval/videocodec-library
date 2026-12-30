@@ -43,7 +43,7 @@ LONG session_set_attrs(struct vc_session *session, const struct VCSessionParams 
 
 /* videocore_codecs.c: what this backend does (no lock needed) */
 /* Whether the device tree has the VPU's message link; without it the table is empty */
-BOOL vpu_present(APTR DeviceTreeBase);
+BOOL vpu_usable(struct ExecBase *SysBase, APTR DeviceTreeBase);
 /* One row of the codec table (VCB_QueryCodec()) */
 LONG codec_query(const struct VideoCoreBase *base, ULONG index, struct VCCodecInfo *info);
 /* The rows of the codec table */

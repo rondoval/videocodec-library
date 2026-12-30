@@ -135,6 +135,8 @@ void grab_error(const char *what, LONG error)
 		grab_say("%s: the VideoCore is out of memory, raise gpu_mem in config.txt", what);
 	else if (error == VCERR_TRANSPORT)
 		grab_say("%s: no link to the VideoCore, VCHIQInfo says why", what);
+	else if (error == VCERR_NOBACKEND)
+		grab_say("%s: no codec driver for it on this machine, see VCInfo", what);
 	else
 		grab_say("%s: error %ld", what, error);
 }

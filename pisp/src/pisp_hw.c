@@ -15,6 +15,7 @@
 #include <exec/types.h>
 #include <resources/mailbox.h>
 
+#include <emu68_features.h>
 #include <iomem.h>
 #include <memory.h>
 #include <strutil.h>
@@ -56,6 +57,7 @@
 
 /**
  * pisp_locate() - Find the block in the device tree.
+ * @SysBase:        exec
  * @DeviceTreeBase: devicetree.resource
  * @ram:            the Pi's RAM; blocks of it that the hardware block cannot access are removed
  * @block:          receives the description of the block
@@ -68,15 +70,23 @@
  * The driver gives the block 68k addresses.  The block must therefore see the RAM
  * at the same addresses as the 68k, as it does on a Pi 5.
  *
+ * Emu68 must have the cache opcodes that cache_ops.h uses.  On an Emu68 without
+ * them the first cache operation would crash the machine.
+ *
  * Return: TRUE with @block filled in; FALSE if there is no block or something is
  * missing.
  */
-BOOL pisp_locate(APTR DeviceTreeBase, struct dma_mem_ctx *ram, struct pisp_block *block)
+BOOL pisp_locate(struct ExecBase *SysBase, APTR DeviceTreeBase, struct dma_mem_ctx *ram, struct pisp_block *block)
 {
 	memset(block, 0, sizeof(*block));
 	APTR node = CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)PISP_COMPATIBLE, DT_STATUS_OKAY);
 	if (node == NULL)
 		return FALSE;
+	if (!emu68_has_dcache_range_ops(SysBase))
+	{
+		Kprintf("[pisp] this Emu68 has no cache range opcodes\n");
+		return FALSE;
+	}
 	block->regs = CDT_GetRegAddress(DeviceTreeBase, node, 0);
 	struct dt_reference clock;
 	if (block->regs == NULL || !CDT_GetReference(DeviceTreeBase, node, "clocks", "#clock-cells", 0, &clock) ||
@@ -173,7 +183,7 @@ static BOOL clock_on(struct PispBase *base)
 	if ((base->clock_state_found & CLOCK_STATE_MISSING) != 0)
 		return FALSE;
 
-		const u32 highest = MB_GetMaxClockRate(clock);
+	const u32 highest = MB_GetMaxClockRate(clock);
 	if (highest == MB_FAILED || highest == 0)
 		return FALSE;
 

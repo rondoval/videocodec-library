@@ -111,7 +111,7 @@ struct VideoCoreBase
 	ULONG segList;
 	struct ExecBase *SysBase;
 	struct clock clock; /* found at init (videocore_lib.c): what every time stamp and wait reads */
-	BOOL vpu_found;     /* the device tree has the VPU's message link; without it the codec table is empty */
+	BOOL vpu_usable;    /* the answer of vpu_usable(), asked at init: if FALSE, the codec table is empty */
 	struct SignalSemaphore mmal_lock; /* every MMAL structure, the imports, the reach and the link */
 	struct drv_waitq waitq;           /* callers waiting for replies, buffers, free requests (under mmal_lock) */
 	struct dma_mem_ctx dma;

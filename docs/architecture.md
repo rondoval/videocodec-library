@@ -213,7 +213,9 @@ receive. Still pictures are available only through these calls.
 
 The client for the VideoCore's codecs. On a machine whose device tree has no link
 to the VideoCore (a Pi 5) its codec table is empty. The library then reports that
-no backend supports the codec, instead of opening sessions that must fail.
+no backend supports the codec, instead of opening sessions that must fail. The table
+is also empty on an Emu68 without the opcodes for cache maintenance that the backend
+uses, as these would crash the machine there.
 
 ### 5.1 Structure
 
@@ -506,7 +508,8 @@ The older chip (C0) has no 32-bit output. There the block writes a 4:2:2 picture
 twice the width, whose bytes are in the places of 32-bit pixels. The fourth byte is
 then a copy of another one, so the formats with alpha are not offered.
 
-Without the block, or with an unknown version of it, the codec table is empty.
+Without the block, with an unknown version of it, or on an Emu68 without the opcodes for
+cache maintenance, the codec table is empty.
 
 ### 9.2 Structure
 

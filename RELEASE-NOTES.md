@@ -2,18 +2,27 @@
 
 - **H.265 films show their picture on a Raspberry Pi 5.** The new `pisp.codec` scales and
   converts them on the Pi 5's image processor: 8-bit and 10-bit films up to 4096x2304, on 24-
-  and 32-bit screens. It is untested on the older Pi 5 chip (BCM2712 C0).
+  and 32-bit screens. It needs an Emu68 newer than 26.0 (README, "Requirements"), and is
+  untested on the older Pi 5 chip (BCM2712 C0).
 - **10-bit H.265 films larger than 1080p play on a Pi 4 or CM4,** up to 4096x2304. A 4K film
   may not reach its full rate. This needs the `rpivid.codec` that comes with this release.
 - **Films in BT.2020 colours** (most 4K and HDR films) are converted with the right matrix.
   They still look pale, as their wide colours and HDR curve are not converted.
-- **On a Pi 5, programs are told at once** that the VideoCore cannot decode a film or picture,
-  and `VCInfo` says why. Before, the session opened and then failed.
+- **On a Pi 5, programs are told at once** that no codec driver does H.264, MJPEG or still
+  pictures, and `VCInfo` says that the hardware is not in this machine. Before, both blamed
+  the link to the VideoCore. `VCGrab`, which cannot record there, says so too.
+- **An Emu68 that is too old no longer crashes when a film or picture is opened:** programs are
+  told that there is no codec. Emu68 1.1.0-beta.1 is one of those.
+- **The machine's addresses come from the device tree,** so the libraries go on working with an
+  Emu68 that lays the machine out in another way.
+- **The README has a table** of what works on which Pi, and what each one needs.
 - **For programmers:** `VCCS_BT2020` and `VCCS_BT2020_Full` are new values of `VCA_ColorSpace`.
   A 10-bit H.265 decoder now writes `VCF_NV12_10_COL128` instead of `VCF_NV12_COL128`, which
-  matters only to programs that ask for the column format by name. The rules for `pisp.codec`'s
-  output frames are in developer-guide.md 2.2.
-- **For developers:** building needs emu68-common 3.0.
+  matters only to programs that ask for the column format by name. The converter reads both.
+  The rules for `pisp.codec`'s output frames are in developer-guide.md 2.2.
+- **For developers:** building needs emu68-common 3.0 and a toolchain image with the headers of
+  `mailbox.resource` 1.3 and `interrupt.library` 2. `NOTICE` has the licences of the code from
+  other projects, and goes with every copy of the binaries.
 
 
 # Release notes - videocodec-library 0.8

@@ -189,7 +189,7 @@ struct PispBase
 	struct ExecBase *SysBase;
 	APTR DeviceTreeBase;
 	struct clock clock;       /* the clock for all time stamps and delays */
-	BOOL block_found;         /* the device tree describes the block completely */
+	BOOL block_found;         /* the device tree describes the block completely, and this Emu68 can run the driver */
 	struct pisp_block block;  /* that description */
 	struct dma_mem_ctx ram;   /* the RAM that the block can access */
 
@@ -246,7 +246,7 @@ struct PispBase
 };
 
 /* pisp_hw.c */
-BOOL pisp_locate(APTR DeviceTreeBase, struct dma_mem_ctx *ram, struct pisp_block *block);
+BOOL pisp_locate(struct ExecBase *SysBase, APTR DeviceTreeBase, struct dma_mem_ctx *ram, struct pisp_block *block);
 LONG pisp_hw_up(struct PispBase *base);
 void pisp_hw_down(struct PispBase *base);
 BOOL pisp_hw_reaches(const struct pisp_block *block, CONST_APTR address, u32 bytes);

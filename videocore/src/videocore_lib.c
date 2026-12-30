@@ -123,7 +123,7 @@ static struct Library *LibInit(struct Library *lib asm("d0"), ULONG seglist asm(
 		base_free(base);
 		return NULL;
 	}
-	base->vpu_found = vpu_present(DeviceTreeBase);
+	base->vpu_usable = vpu_usable(SysBase, DeviceTreeBase);
 	InitSemaphore(&base->mmal_lock);
 	InitSemaphore(&base->session_lock);
 	InitSemaphore(&base->image_lock);

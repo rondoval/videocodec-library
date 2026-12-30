@@ -4,6 +4,7 @@
  * reads (VCB_QueryCodec()), and the questions asked of it.
  */
 #include <devtree.h>
+#include <emu68_features.h>
 #include <memory.h>
 #include <strutil.h>
 
@@ -94,13 +95,24 @@ BOOL codec_reads(ULONG kind, ULONG codec, ULONG format)
 }
 
 /**
- * vpu_present() - Whether the device tree has the message link (VCHIQ) that vchiq.device reaches the VPU through.
+ * vpu_usable() - Whether this backend can use the VPU on this machine.
+ * @SysBase:        exec
  * @DeviceTreeBase: devicetree.resource
  *
- * Return: FALSE on a Pi 5, whose firmware offers no codecs, and where Emu68 keeps the link for itself.
+ * The device tree must have the message link (VCHIQ) that vchiq.device reaches
+ * the VPU through, and Emu68 the cache opcodes that cache_ops.h uses.  On an
+ * Emu68 without them the first cache operation would crash the machine.
+ *
+ * Return: FALSE on a Pi 5, whose firmware offers no codecs, where Emu68 keeps the link for itself, and on an
+ * Emu68 without the opcodes.
  */
-BOOL vpu_present(APTR DeviceTreeBase)
+BOOL vpu_usable(struct ExecBase *SysBase, APTR DeviceTreeBase)
 {
+	if (!emu68_has_dcache_range_ops(SysBase))
+	{
+		Kprintf("[videocore] this Emu68 has no cache range opcodes\n");
+		return FALSE;
+	}
 	return CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2711-vchiq", DT_STATUS_OKAY) != NULL || /* Pi 4, CM4 */
 	       CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2836-vchiq", DT_STATUS_OKAY) != NULL;   /* Pi 3, Zero 2 W */
 }
@@ -109,15 +121,15 @@ BOOL vpu_present(APTR DeviceTreeBase)
  * codec_count() - The rows of the codec table.
  * @base: the library base
  *
- * A machine whose device tree has no link to the VPU (a Pi 5) has none of
- * these codecs: with an empty table videocodec.library says so, or takes
- * another backend, before any session is opened.
+ * A machine on which the VPU cannot be used (vpu_usable()) has none of these
+ * codecs: with an empty table videocodec.library says so, or takes another
+ * backend, before any session is opened.
  *
  * Return: how many rows codec_query() answers.
  */
 ULONG codec_count(const struct VideoCoreBase *base)
 {
-	return base->vpu_found ? ARRAY_SIZE(codec_table) : 0;
+	return base->vpu_usable ? ARRAY_SIZE(codec_table) : 0;
 }
 
 /**

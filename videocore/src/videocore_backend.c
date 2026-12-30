@@ -68,7 +68,7 @@ LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct VideoCoreBase *base asm("
 	add_counter(&all, "events_dropped", counters.events_dropped);
 	add_counter(&all, "buffers_back", counters.buffers_back);
 	add_counter(&all, "stray", counters.stray_messages);
-	if (base->vpu_found)
+	if (base->vpu_usable)
 		(void)gencmd_codec_memory(base, &all.MemTotal, &all.MemFree);
 
 	memcpy(info, &all, all.Size);

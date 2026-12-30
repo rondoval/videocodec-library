@@ -60,7 +60,8 @@ def test_the_block_is_found_where_the_tree_says(run):
                                   "pi5",                                    # no 68k address for its registers
                                   "pisp-disabled", "pisp-no-clock", "pisp-other-clock", "pisp-iommu-lost",
                                   "pisp-no-interrupt",
-                                  "pisp-offset"])                           # RAM at other addresses than the 68k's
+                                  "pisp-offset",                            # RAM at other addresses than the 68k's
+                                  "pisp-no-range-ops"])                     # an Emu68 without the cache opcodes
 def test_no_block_no_codecs(run, tree):
     """A tree without the block, or without a part a driver needs of it: an empty table, and no hardware touched."""
     found, rows, up = run(tree, "rows", "up")

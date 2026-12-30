@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * pisp-no-range-ops.dts - no board: a Pi 5 on an Emu68 without the cache range opcodes.
+ */
+/include/ "pi5-guest.dts"
+
+/ {
+	emu68 {
+		/delete-property/ dcache-range-ops;
+	};
+};

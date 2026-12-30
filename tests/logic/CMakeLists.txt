@@ -3,6 +3,10 @@
 # source whose static functions it calls.
 set(LOGIC_OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes)
 set(LOGIC_DEFINITIONS LIBRARY_VERSION=${PROJECT_VERSION_MAJOR} LIBRARY_REVISION=${PROJECT_VERSION_MINOR})
+# For a program that tests emu68_has_dcache_range_ops(): emu68_logic_program() selects exec's cache
+# calls, with which that check is always TRUE. Only for sources without a cache operation, as vamos
+# does not run Emu68's opcodes.
+set(LOGIC_RANGE_OPS -UEMU68_FORCE_LVO_CACHE_OPS)
 
 emu68_logic_program(LogicTable
     SOURCES
@@ -11,6 +15,7 @@ emu68_logic_program(LogicTable
     LIBRARIES videocodec_headers
     OPTIONS ${LOGIC_OPTIONS})
 target_compile_definitions(LogicTable PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicTable")
+target_compile_options(LogicTable PRIVATE ${LOGIC_RANGE_OPS})
 
 emu68_logic_program(LogicNarrow
     SOURCES
@@ -45,6 +50,7 @@ emu68_logic_program(LogicPispHw
     LIBRARIES videocodec_headers
     OPTIONS ${LOGIC_OPTIONS})
 target_compile_definitions(LogicPispHw PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicPispHw")
+target_compile_options(LogicPispHw PRIVATE ${LOGIC_RANGE_OPS})
 
 emu68_logic_program(LogicPispSession
     SOURCES

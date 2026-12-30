@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * pisp-iommu-lost.dts - no board: a Pi 5 whose PiSP Back End names an IOMMU the tree does not have.
+ */
+/include/ "pi5-guest.dts"
+
+/ {
+	axi {
+		pisp_be@880000 {
+			iommus = <0x7ff0>;
+		};
+	};
+};

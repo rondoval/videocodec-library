@@ -10,7 +10,7 @@
 #include <dos/dos.h>
 #include <libraries/videocodec.h>
 
-#define PICTURE_ALIGN 64 /* a cache line: a picture on whole lines can be imported into the VPU (zero copy) */
+#define PICTURE_ALIGN 128 /* whole cache lines, so the VPU can import a picture (zero copy), and where pisp.codec wants a column picture to start */
 
 BOOL fmt_planar(ULONG f);
 BOOL fmt_pairs(ULONG f);

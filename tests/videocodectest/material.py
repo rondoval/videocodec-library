@@ -249,6 +249,82 @@ def _frame640_y10c(cache: Path) -> None:
                                                          list(samples[n_y + n_c:]), 640, 480))
 
 
+# The test chart of pisp.codec's module (tests/test_pisp.py): ffmpeg's testsrc2 as BT.709 in limited range, 4:2:0, as
+# the HEVC block writes a picture (libraries/videocodec.h, VCF_NV12_COL128 and VCF_NV12_10_COL128) and, beside it, as
+# ffmpeg's rawvideo, for the references.  name: bits-WIDTHxHEIGHT
+CHARTS = ("8-1920x1080", "10-1920x1080", "8-1280x720", "10-1280x720", "8-854x480", "8-3840x2160", "10-3840x2160")
+CHART = "testsrc2=size={}x{}:rate=1,format=gbrp,scale=out_color_matrix=bt709:out_range=limited,format={}"
+
+
+def chart_shape(name: str) -> tuple[int, int, int]:
+    """(bits, width, height) of the chart called @name in CHARTS."""
+    bits, size = name.split("-")
+    width, height = size.split("x")
+    return int(bits), int(width), int(height)
+
+
+def column_picture(raw: bytes, bits: int, w: int, h: int) -> bytes:
+    """ffmpeg's planar 4:2:0 picture (10 bits as little-endian words) in the decoder's columns: its rows padded to a
+    multiple of 16 and its width to whole columns with the edge's samples, the Cb Cr rows after the luma rows."""
+    import numpy as np
+    across = COLUMN10_SAMPLES if bits == 10 else COLUMN_ROW_BYTES
+    data = np.frombuffer(raw, "<u2" if bits == 10 else "u1")
+    y = data[:w * h].reshape(h, w)
+    cb, cr = data[w * h:].reshape(2, h // 2, w // 2)
+    pairs = np.stack((cb, cr), axis=2).reshape(h // 2, w)
+    rows, wide = (h + 15) & ~15, -(-w // across) * across
+
+    def columns(plane: np.ndarray, lines: int) -> np.ndarray:
+        """@plane padded to @lines rows of whole columns, as (column, row, byte)."""
+        padded = np.pad(plane, ((0, lines - plane.shape[0]), (0, wide - w)), "edge")
+        if bits == 10:  # three samples to a little-endian long, the two top bits unused
+            s = padded.astype("<u4").reshape(lines, -1, 3)
+            padded = (s[..., 0] | s[..., 1] << 10 | s[..., 2] << 20).astype("<u4").view("u1").reshape(lines, -1)
+        return padded.reshape(lines, -1, COLUMN_ROW_BYTES).transpose(1, 0, 2)
+
+    return np.concatenate((columns(y, rows), columns(pairs, rows // 2)), axis=1).tobytes()
+
+
+def _chart(name: str) -> None:
+    """Register chart<name>.col and chart<name>.yuv."""
+    bits, w, h = chart_shape(name)
+    pix_fmt = "yuv420p10le" if bits == 10 else "yuv420p"
+
+    def raw() -> bytes:
+        return ffmpeg("-f", "lavfi", "-i", CHART.format(w, h, pix_fmt), "-frames:v", "1", "-f", "rawvideo", "-")
+
+    RECIPES[f"chart{name}.yuv"] = lambda cache: (cache / f"chart{name}.yuv").write_bytes(raw())
+    RECIPES[f"chart{name}.col"] = lambda cache: (cache / f"chart{name}.col").write_bytes(column_picture(raw(), bits, w, h))
+
+
+for _name in CHARTS:
+    _chart(_name)
+
+
+def _h265(name: str, size: str, frames: int, pix_fmt: str = "yuv420p", crf: int = 12) -> None:
+    """Register <name>.h265, the moving chart as an H.265 stream that says BT.709 in limited range, and <name>.yuv, the
+    pictures ffmpeg decodes from it."""
+    def clip(cache: Path) -> None:
+        w, h = size.split("x")
+        ffmpeg("-f", "lavfi", "-i", CHART.format(w, h, pix_fmt).replace("rate=1", "rate=30"), "-frames:v", str(frames),
+               "-c:v", "libx265", "-preset", "fast", "-crf", str(crf), "-x265-params", "log-level=error", "-colorspace", "bt709",
+               "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-f", "hevc",
+               str(cache / f"{name}.h265"))
+
+    def decoded(cache: Path) -> None:
+        ffmpeg("-i", str(ensure(f"{name}.h265", cache)), "-f", "rawvideo", str(cache / f"{name}.yuv"))
+
+    RECIPES[f"{name}.h265"] = clip
+    RECIPES[f"{name}.yuv"] = decoded
+
+
+_h265("chart265", "640x360", 8)        # few and small: every picture is fetched and compared
+_h265("chart265-1080", "1920x1080", 90)  # the rate of decoding and converting together
+_h265("chart265-10", "640x360", 8, "yuv420p10le")           # the same in H.265 Main10
+_h265("chart265-10-1080", "1920x1080", 90, "yuv420p10le")
+_h265("chart265-10-4k", "3840x2160", 30, "yuv420p10le", crf=24)  # under the 16 MiB of one upload
+
+
 @recipe("clip30.i420", "clip42.h264")
 def _clip30(cache: Path) -> None:
     ffmpeg(*_clip42_input(cache), "-frames:v", "30", "-f", "rawvideo", "-pix_fmt", "yuv420p", str(cache / "clip30.i420"))
@@ -441,6 +517,8 @@ COLOUR_BARS = {
     "bars-709": (1280, 720, "bt709", "tv", "bt709"),
     "bars-601": (640, 480, "bt601", "tv", "smpte170m"),
     "bars-709full": (1280, 720, "bt709", "pc", "bt709"),
+    "bars-2020": (1280, 720, "bt2020", "tv", "bt2020nc"),
+    "bars-2020full": (1280, 720, "bt2020", "pc", "bt2020nc"),
     "bars-plain-hd": (1280, 720, "bt709", "tv", None),
     "bars-plain-sd": (640, 480, "bt601", "tv", None),
 }
@@ -448,7 +526,8 @@ UNSPECIFIED = "2"  # H.264's code for a colour description that says nothing (Ta
 
 
 def _colour_bars(name: str) -> None:
-    """Register <name>.h264 (five frames of the bars) and <name>.i420 (one, raw) of COLOUR_BARS[@name]."""
+    """Register <name>.h264 and <name>.h265 (five frames of the bars), <name>-10.h265 (the same in ten bits) and
+    <name>.i420 (one frame, raw) of COLOUR_BARS[@name]."""
     width, height, matrix, levels, tag = COLOUR_BARS[name]
 
     def source() -> tuple[list[str], bytes]:
@@ -462,7 +541,9 @@ def _colour_bars(name: str) -> None:
         # the encoder is told the matrix the YUV was made with (ffmpeg converts to whatever it is told otherwise);
         # for a stream that is to name none, the metadata filter then blanks the description
         said = tag if tag is not None else {"bt709": "bt709", "bt601": "smpte170m"}[matrix]
-        says = ["-colorspace", said, "-color_primaries", said, "-color_trc", said, "-color_range", levels]
+        # BT.2020's clips name its matrix alone: the bars' colours are the screen's, only the YUV's weights differ
+        rest = "bt709" if said == "bt2020nc" else said
+        says = ["-colorspace", said, "-color_primaries", rest, "-color_trc", rest, "-color_range", levels]
         if tag is None:  # a video signal type that names nothing: the stream leaves its colours to the player
             says += ["-bsf:v", f"h264_metadata=colour_primaries={UNSPECIFIED}:transfer_characteristics={UNSPECIFIED}:"
                                f"matrix_coefficients={UNSPECIFIED}"]
@@ -473,8 +554,23 @@ def _colour_bars(name: str) -> None:
         args, picture = source()
         ffmpeg(*args, "-f", "rawvideo", str(cache / f"{name}.i420"), stdin=picture)
 
+    def clip265(cache: Path, pix_fmt: str, file: str) -> None:
+        """The same five frames as H.265 (Main, or Main10 for 10-bit samples), saying the same of its colours."""
+        args, picture = source()
+        said = tag if tag is not None else {"bt709": "bt709", "bt601": "smpte170m"}[matrix]
+        rest = "bt709" if said == "bt2020nc" else said
+        says = ["-colorspace", said, "-color_primaries", rest, "-color_trc", rest, "-color_range", levels]
+        if tag is None:
+            says += ["-bsf:v", f"hevc_metadata=colour_primaries={UNSPECIFIED}:transfer_characteristics={UNSPECIFIED}:"
+                               f"matrix_coefficients={UNSPECIFIED}"]
+        args[-1] = args[-1].replace("format=yuv420p", f"format={pix_fmt}")
+        ffmpeg(*args, "-c:v", "libx265", "-preset", "fast", "-crf", "4", "-x265-params", "log-level=error", *says, "-f", "hevc",
+               str(cache / file), stdin=picture * 5)
+
     RECIPES[f"{name}.h264"] = clip
     RECIPES[f"{name}.i420"] = raw
+    RECIPES[f"{name}.h265"] = lambda cache: clip265(cache, "yuv420p", f"{name}.h265")
+    RECIPES[f"{name}-10.h265"] = lambda cache: clip265(cache, "yuv420p10le", f"{name}-10.h265")
 
 
 for _name in COLOUR_BARS:

@@ -13,13 +13,14 @@ CODEC_ROWS = (r"^\d+ codecs$", r"level 4\.0", rf"H264 decoder: .*{CHAINED}[^,]+,
               r"H264 encoder: .*; reads I420 RGB16 RGB24 BGR24 BGRA32 RGBA32; [^,]+, session, priority",
               r"JPEG encoder: .*; reads I420 RGBA32; [^,]+, session, image call,",
               r"raw converter: .*; writes I420 YV12 NV12 RGB16 RGB24 BGR24 BGRA32 RGBA32 YUYV UYVY NV21 I422 YVYU VYUY RGBX32 BGRX32; "
-              r"reads I420 NV12 RGB16 RGB24 BGR24 BGRA32 RGBA32 YUYV UYVY NV12_COL128 NV21 I422 YVYU VYUY RGBX32 BGRX32; "
+              r"reads I420 NV12 RGB16 RGB24 BGR24 BGRA32 RGBA32 YUYV UYVY NV12_COL128 NV21 I422 YVYU VYUY RGBX32 BGRX32 NV12_10_COL128; "
               r"[^,]+, session, image call,",
               *(rf"{c} decoder: .*writes I420 RGB16 RGB24 BGR24 BGRA32 RGBA32; [^,]+, image call,"
                 for c in ("JPEG", "PNG", "GIF", "BMP", "TGA", "PPM")))
 
 
 @pytest.mark.smoke
+@pytest.mark.videocore
 def test_summary(device, record_property):
     """VCInfo alone: the library, each codec driver with its codecs, a session of each opened and closed, PASS (warnings
     allowed: they are the machine's)."""
@@ -35,6 +36,7 @@ def test_summary(device, record_property):
 
 
 @pytest.mark.covers("VC_GetBackendInfo")
+@pytest.mark.videocore
 def test_counters(device):
     """VCInfo COUNTERS: each codec driver's ABI, codecs and sessions, and videocore.codec's codec memory."""
     rc, text = device.run_text("VCInfo", "COUNTERS")
@@ -44,6 +46,7 @@ def test_counters(device):
         expect(text, regex, "COUNTERS")
 
 
+@pytest.mark.videocore
 def test_codec_table(device):
     """VCInfo CODECS: videocore.codec's eleven rows, each saying what serves it: sessions for the streams, image calls for the stills;
     the stream decoders with what a chain adds."""

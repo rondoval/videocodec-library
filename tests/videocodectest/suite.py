@@ -40,6 +40,7 @@ PLACED = {"VCGrab": "SYS:Tools/Commodities/VCGrab"}
 RESIDENT = [
     ("LIBS/videocodec.library", "LIBS:videocodec.library"),
     ("LIBS/videocodec/videocore.codec", "LIBS:videocodec/videocore.codec"),
+    ("LIBS/videocodec/pisp.codec", "LIBS:videocodec/pisp.codec"),
     ("C/VCInfo", "C:VCInfo"),
     ("Tools/Commodities/VCGrab", "SYS:Tools/Commodities/VCGrab"),
     ("Tools/Commodities/VCGrab.info", "SYS:Tools/Commodities/VCGrab.info"),

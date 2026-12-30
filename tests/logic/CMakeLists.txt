@@ -11,3 +11,51 @@ emu68_logic_program(LogicTable
     LIBRARIES videocodec_headers
     OPTIONS ${LOGIC_OPTIONS})
 target_compile_definitions(LogicTable PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicTable")
+
+emu68_logic_program(LogicNarrow
+    SOURCES
+        narrow.c
+        ${PROJECT_SOURCE_DIR}/videocore/src/narrow_picture.c
+        ${PROJECT_SOURCE_DIR}/videocore/src/narrow.S
+    INCLUDES ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/videocore/include ${VIDEOCODEC_SHARED_DIR}/include
+    LIBRARIES videocodec_headers
+    OPTIONS ${LOGIC_OPTIONS})
+target_compile_definitions(LogicNarrow PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicNarrow")
+
+emu68_logic_program(LogicPispJob
+    SOURCES
+        pispjob.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_build.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_tables.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_tiles.c
+    INCLUDES ${PROJECT_SOURCE_DIR}/pisp/include
+    LIBRARIES videocodec_headers
+    OPTIONS ${LOGIC_OPTIONS})
+
+emu68_logic_program(LogicPispHw
+    SOURCES
+        pisphw.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/pisp_codecs.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_build.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_tables.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_tiles.c
+    INCLUDES ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/pisp/include ${VIDEOCODEC_SHARED_DIR}/include
+    LIBRARIES videocodec_headers
+    OPTIONS ${LOGIC_OPTIONS})
+target_compile_definitions(LogicPispHw PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicPispHw")
+
+emu68_logic_program(LogicPispSession
+    SOURCES
+        pispsession.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/pisp_session.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/pisp_plan.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/pisp_engine.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/pisp_hw.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_build.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_tables.c
+        ${PROJECT_SOURCE_DIR}/pisp/src/job_tiles.c
+        ${VIDEOCODEC_SHARED_DIR}/picture_place.c
+    INCLUDES ${PROJECT_SOURCE_DIR}/pisp/include ${VIDEOCODEC_SHARED_DIR}/include
+    LIBRARIES videocodec_headers
+    OPTIONS ${LOGIC_OPTIONS})
+target_compile_definitions(LogicPispSession PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicPispSession")

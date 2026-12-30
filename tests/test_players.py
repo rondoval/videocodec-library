@@ -11,6 +11,8 @@ import pytest
 from emu68test.results import expect
 from videocodectest.tools import assert_nothing_left, fitted, judge_screen_bars, picture_bars, vpuplay
 
+pytestmark = pytest.mark.videocore  # every test here is of the VideoCore's codecs: a Pi 5 has none
+
 BORDERS = (4, 11, 4, 2)  # a Workbench window's left, top, right and bottom borders when nothing better is known
 SETTLE_S = 3  # from a player's start to its screen showing the bars
 

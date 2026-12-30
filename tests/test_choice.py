@@ -74,6 +74,7 @@ def test_only_software_writes(device, material, artifacts, record_property, swco
     record_property("psnr", f"{score:.1f} dB as {how}")
 
 
+@pytest.mark.videocore
 def test_hardware_wins(device, material, swconv):
     """RGBA32, which both write: the VideoCore's row, of the higher priority, takes the call."""
     before = conversions(device)

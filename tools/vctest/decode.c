@@ -3,8 +3,8 @@
  * decode.c - DECODE: an elementary stream through a decoder session.  Every
  * I420 frame is hashed like ffmpeg's framemd5 and compared with REF; an
  * OUTFORMAT other than I420 takes the frames through the ISP, counted and
- * not hashed, except NV12_COL128, an H.265 decoder's native column frames,
- * hashed whole and compared with a REF made by the backend's colmd5.py.
+ * not hashed, except NV12_COL128 and NV12_10_COL128, an H.265 decoder's native column frames,
+ * hashed and compared with a REF made by the backend's colmd5.py.
  * FRAMED sends one access unit per packet with timestamps,
  * FLUSH n calls VC_Flush() after n frames and sends the stream again from
  * its start (timestamps 1000 s on: a frame with an older one after the flush
@@ -453,24 +453,81 @@ static void plane_rows(struct decode *d, struct md5 *m, const UBYTE *base, ULONG
 	}
 }
 
+#define COLUMN_BYTES 128u    /* a column row's bytes */
+#define COLUMN10_SAMPLES 96u /* the 10-bit column format's samples a row: three in each 32 bits, the first lowest, the word's low byte first */
+#define SAMPLE10_BITS 10u
+#define SAMPLE10_MASK 0x3ffu
+
 /**
- * packed_bytes() - Bytes a pixel of a packed format.
- * @fmt: VCF_*, not a planar one
+ * column_samples() - A column format's samples across a column.
+ * @format: VCF_NV12_COL128 or VCF_NV12_10_COL128
  *
- * Return: 2, 3 or 4.
+ * Return: 128 for 8-bit samples, 96 for 10-bit ones.
  */
-static ULONG packed_bytes(ULONG fmt)
+static ULONG column_samples(ULONG format)
 {
-	switch (fmt)
+	return format == VCF_NV12_10_COL128 ? COLUMN10_SAMPLES : COLUMN_BYTES;
+}
+
+/**
+ * column_row_hash() - Some samples of one row of a column into a digest.
+ * @m:      the digest
+ * @row:    the row's 128 bytes
+ * @format: the frame's format
+ * @first:  the first sample
+ * @count:  how many
+ *
+ * An 8-bit sample goes in as its byte, a 10-bit one as two bytes, the low
+ * one first: what ffmpeg's yuv420p10le holds.
+ */
+static void column_row_hash(struct md5 *m, const UBYTE *row, ULONG format, ULONG first, ULONG count)
+{
+	if (format != VCF_NV12_10_COL128)
 	{
-	case VCF_RGB24:
-	case VCF_BGR24:
-		return 3;
-	case VCF_BGRA32:
-	case VCF_RGBA32:
-		return 4;
-	default:
-		return 2; /* RGB16, YUYV, UYVY */
+		md5_update(m, row + first, count);
+		return;
+	}
+	UBYTE wide[2u * COLUMN10_SAMPLES];
+	for (ULONG i = 0; i < count; i++)
+	{
+		ULONG sample = first + i;
+		const UBYTE *w = row + sample / 3u * 4u;
+		ULONG word = (ULONG)w[0] | (ULONG)w[1] << 8 | (ULONG)w[2] << 16 | (ULONG)w[3] << 24;
+		ULONG value = word >> (sample % 3u * SAMPLE10_BITS) & SAMPLE10_MASK;
+		wide[2u * i] = (UBYTE)value;
+		wide[2u * i + 1u] = (UBYTE)(value >> 8);
+	}
+	md5_update(m, wide, 2u * count);
+}
+
+/**
+ * column_window_hash() - A column frame's visible window into a digest.
+ * @m: the digest
+ * @f: the frame, of a column format
+ *
+ * Column by column, luma lines then chroma lines, as the backend's
+ * colmd5.py hashes ffmpeg's output: the padding the decoder writes is left
+ * out.
+ */
+static void column_window_hash(struct md5 *m, const struct VCFrame *f)
+{
+	LONG across = (LONG)column_samples(f->Format);
+	ULONG columns = f->Width / (ULONG)across, rows = f->Offset[1] / COLUMN_BYTES;
+	LONG cx = f->Crop.X, cy = f->Crop.Y, cw = f->Crop.Width, ch = f->Crop.Height;
+	for (ULONG c = 0; c < columns; c++)
+	{
+		LONG b0 = cx - (LONG)c * across, b1 = cx + cw - (LONG)c * across;
+		const UBYTE *col = (const UBYTE *)f->Data + c * f->Pitch[0];
+		if (b0 < 0)
+			b0 = 0;
+		if (b1 > across)
+			b1 = across;
+		if (b1 <= b0)
+			continue;
+		for (LONG r = cy; r < cy + ch; r++)
+			column_row_hash(m, col + (ULONG)r * COLUMN_BYTES, f->Format, (ULONG)b0, (ULONG)(b1 - b0));
+		for (LONG r = cy / 2; r < (cy + ch) / 2; r++)
+			column_row_hash(m, col + (rows + (ULONG)r) * COLUMN_BYTES, f->Format, (ULONG)b0, (ULONG)(b1 - b0));
 	}
 }
 
@@ -515,12 +572,12 @@ static void handle_frame(struct decode *d, const struct VCFrame *f)
 	}
 	else if (d->flushed)
 		d->after_flush++;
-	if (d->outfmt != VCF_I420 && d->outfmt != VCF_NV12_COL128)
+	if (d->outfmt != VCF_I420 && !fmt_column(d->outfmt))
 	{
 		d->out_bytes += (u64)f->Pitch[0] * (ULONG)ch; /* a packed picture: counted, not hashed, written as its visible rows */
 		if (d->outfile != 0)
 		{
-			ULONG bpp = packed_bytes(d->outfmt);
+			ULONG bpp = fmt_bpp(d->outfmt);
 			const UBYTE *rows = (const UBYTE *)f->Data + f->Offset[0] + (ULONG)cx * bpp;
 			for (LONG r = cy; r < cy + ch; r++)
 				Write(d->outfile, (APTR)(rows + (ULONG)r * f->Pitch[0]), (LONG)((ULONG)cw * bpp));
@@ -533,28 +590,13 @@ static void handle_frame(struct decode *d, const struct VCFrame *f)
 	struct md5 m;
 	md5_init(&m);
 	u32 t0 = get_time(&d->t->waiter.clock);
-	if (d->outfmt == VCF_NV12_COL128)
+	if (fmt_column(d->outfmt))
 	{
-		/* the column frame: the visible window hashed column by column, luma lines then chroma lines, as the
-		   backend's colmd5.py hashes ffmpeg's output (the padding the decoder writes is left out); written out whole */
-		ULONG columns = f->Width / 128u, rows = f->Offset[1] / 128u, bytes = f->Pitch[0] * columns;
-		for (ULONG c = 0; c < columns && d->hash; c++)
-		{
-			LONG b0 = cx - (LONG)(c * 128u), b1 = cx + cw - (LONG)(c * 128u);
-			const UBYTE *col = data + c * f->Pitch[0];
-			if (b0 < 0)
-				b0 = 0;
-			if (b1 > 128)
-				b1 = 128;
-			if (b1 <= b0)
-				continue;
-			for (LONG r = cy; r < cy + ch; r++)
-				md5_update(&m, col + r * 128 + b0, (ULONG)(b1 - b0));
-			for (LONG r = cy / 2; r < (cy + ch) / 2; r++)
-				md5_update(&m, col + ((LONG)rows + r) * 128 + b0, (ULONG)(b1 - b0));
-		}
+		ULONG bytes = f->Pitch[0] * (f->Width / column_samples(d->outfmt));
+		if (d->hash)
+			column_window_hash(&m, f);
 		if (d->outfile != 0)
-			Write(d->outfile, (APTR)data, (LONG)bytes);
+			Write(d->outfile, (APTR)data, (LONG)bytes); /* written out whole */
 		d->out_bytes += bytes;
 	}
 	else
@@ -803,9 +845,9 @@ static ULONG codec_of(const char *name, const char *file)
  */
 static ULONG picture_sum(const struct decode *d, const struct VCFrame *f)
 {
-	if (d->outfmt == VCF_NV12_COL128)
+	if (fmt_column(d->outfmt))
 		return 0;
-	ULONG bpp = d->outfmt == VCF_I420 ? 1u : packed_bytes(d->outfmt);
+	ULONG bpp = d->outfmt == VCF_I420 ? 1u : fmt_bpp(d->outfmt);
 	ULONG row_bytes = (ULONG)f->Crop.Width * bpp;
 	const UBYTE *plane = (const UBYTE *)f->Data + f->Offset[0] + (ULONG)f->Crop.X * bpp;
 	ULONG sum = 0;
@@ -1223,7 +1265,7 @@ static ULONG decode_names(struct tool *t, LONG *args, const char *file)
 	t->color_space = color_space_of_name(arg_str(args, ARG_COLORSPACE));
 	if (t->color_space == COLOR_SPACE_UNNAMED)
 	{
-		kv_str("fail", "COLORSPACE: BT601, BT709, JPEG or BT709FULL");
+		kv_str("fail", "COLORSPACE: BT601, BT709, JPEG, BT709FULL, BT2020 or BT2020FULL");
 		return VCC_None;
 	}
 	ULONG codec = codec_of(arg_str(args, ARG_ENCODING), file);
@@ -1255,7 +1297,7 @@ int do_decode(struct tool *t, LONG *args)
 	d.fps = arg_num(args, ARG_FPS, 30u);
 	d.max_frames = arg_num(args, ARG_FRAMES, NO_LIMIT);
 	d.outfmt = outfmt_name != NULL ? format_of_name(outfmt_name) : VCF_I420;
-	d.hash = args[ARG_NOHASH] == 0 && (d.outfmt == VCF_I420 || d.outfmt == VCF_NV12_COL128);
+	d.hash = args[ARG_NOHASH] == 0 && (d.outfmt == VCF_I420 || fmt_column(d.outfmt));
 	d.flush_at = arg_num(args, ARG_FLUSH, 0);
 	d.again = arg_num(args, ARG_AGAIN, 0);
 	d.keep = args[ARG_KEEP] != 0;
@@ -1283,7 +1325,7 @@ int do_decode(struct tool *t, LONG *args)
 	if (d.outfmt == 0 || d.fps == 0 || (d.flush_at != 0 && (!d.framed || ref != NULL)) ||
 	    (extradata && (!d.framed || (codec != VCC_H264 && codec != VCC_H265) || config_name != NULL)))
 	{
-		kv_str("fail", "OUTFORMAT: I420, NV12_COL128, RGB16, RGB24, BGR24, BGRA32 or RGBA32; FPS: 1 or more; FLUSH needs FRAMED, and no REF; "
+		kv_str("fail", "OUTFORMAT: I420, NV12_COL128, NV12_10_COL128, RGB16, RGB24, BGR24, BGRA32 or RGBA32; FPS: 1 or more; FLUSH needs FRAMED, and no REF; "
 		               "EXTRADATA needs FRAMED and H.264 or H.265, and no CONFIG");
 		return RETURN_FAIL;
 	}

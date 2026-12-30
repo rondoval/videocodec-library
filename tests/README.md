@@ -29,7 +29,7 @@ entry in `~/.claude.json` (`--server amiga-pi4` by default), or from
 Kinora must be built (debug flavour) with its `install/` and `build/` in
 place; `run.sh` gives the suite Kinora's `install/` and this repository's
 `build/videocodec-library`. The suite replaces `LIBS:videocodec.library`,
-`LIBS:videocodec/videocore.codec`, `C:VCInfo`,
+`LIBS:videocodec/videocore.codec`, `LIBS:videocodec/pisp.codec`, `C:VCInfo`,
 `SYS:Tools/Commodities/VCGrab` and its icon,
 `SYS:Classes/DataTypes/vcjpeg.datatype` and `SYS:Storage/DataTypes/VCJPEG`
 from the install tree and reboots; nothing else on the Amiga changes, and

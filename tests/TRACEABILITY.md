@@ -45,7 +45,7 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 | VCA_InputFormat | `test_encoder.py::test_h264_encode` |
 | VCA_InputPitch | `test_images.py::test_convert_rgb16_720p` |
 | VCA_SourceRect | `test_images.py::test_convert_part_of_the_picture` |
-| VCA_OutputFormat | `test_colour.py::test_a_stream_keeps_its_colours`, `test_decoder.py::test_chained_output` |
+| VCA_OutputFormat | `test_colour.py::test_a_stream_keeps_its_colours`, `test_colour.py::test_an_h265_stream_keeps_its_colours`, `test_decoder.py::test_chained_output` |
 | VCA_OutputWidth | `test_encoder.py::test_scaled_through_the_isp` |
 | VCA_OutputHeight | `test_encoder.py::test_scaled_through_the_isp` |
 | VCA_OutputPitch | `test_images.py::test_jpeg_decode` |

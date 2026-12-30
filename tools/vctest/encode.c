@@ -360,7 +360,7 @@ static const char *encode_choose(LONG *args, struct encode_choice *choice)
 	if (choice->format == 0)
 		return "no such format";
 	if (choice->profile == UNNAMED || choice->rate_control == UNNAMED || choice->color_space == COLOR_SPACE_UNNAMED)
-		return "PROFILE: BASELINE, CONSTRAINED, MAIN or HIGH; RATE: VBR or CBR; COLORSPACE: BT601, BT709, JPEG or BT709FULL";
+		return "PROFILE: BASELINE, CONSTRAINED, MAIN or HIGH; RATE: VBR or CBR; COLORSPACE: BT601, BT709, JPEG, BT709FULL, BT2020 or BT2020FULL";
 	return NULL;
 }
 

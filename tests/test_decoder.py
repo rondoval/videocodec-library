@@ -7,6 +7,8 @@ from videocodectest.material import TAIL_FRAMES, ffmpeg
 from videocodectest.pictures import psnr, y_planes
 from videocodectest.tools import assert_nothing_left, vctest
 
+pytestmark = pytest.mark.videocore  # every test here is of the VideoCore's codecs: a Pi 5 has none
+
 CHAINED_LEAST_DB = 40.0  # the chain's luma against ffmpeg's: the converter only repacks it, a wrong picture scores 10 to 15
 
 

@@ -22,6 +22,7 @@ PAST_THE_RAM = ("j6000.jpg", "j4000.jpg", "j1080.jpg", "j420.jpg")  # five of ea
 PAGES_RUNNING = 5
 
 
+@pytest.mark.videocore
 def test_descriptor_takes_large_jpegs(device):
     """VCInfo says the descriptor takes the large JPEGs."""
     rc, text = device.run_text("VCInfo", "")
@@ -29,6 +30,7 @@ def test_descriptor_takes_large_jpegs(device):
 
 
 @pytest.mark.parametrize("name,ours", [pytest.param(n, o, id=n, marks=pytest.mark.smoke if n == "j1080.jpg" else []) for n, o in ROUTES])
+@pytest.mark.videocore
 def test_routing(device, material, record_property, name, ours):
     """Which class each JPEG gets: baseline ones of 1.8 MP and more ours, small, progressive and CMYK ones the system's; all load."""
     desc, code, us, _, _ = dt_load(device, material, name)
@@ -80,6 +82,7 @@ def test_idle_close(device, material, driver_log, record_property):
     log.forbid(r"\[vcjpeg\] \S*j6000\.jpg: the VPU said", "the class's log")
 
 
+@pytest.mark.videocore
 def test_a_page_past_the_ram(device, material, record_property):
     """Five each of 24, 12 and 2 MP and small JPEGs at once, page after page, their buffers filling the RAM the VPU reaches:
     what it cannot hold goes to software, all load, and the VPU decodes as before.  A frame refused at the format change,
@@ -106,6 +109,7 @@ def test_a_page_past_the_ram(device, material, record_property):
 
 
 @pytest.mark.parametrize("names,copies", PAGES)
+@pytest.mark.videocore
 def test_many_at_once(device, material, record_property, names, copies):
     """Many JPEGs at once, a process each (a browser page): all in flight together, each with the pixels it has alone.
 

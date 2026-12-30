@@ -27,6 +27,7 @@ def fetch_ppm(device, remote, artifacts, name):
 
 @pytest.mark.smoke
 @pytest.mark.covers("VC_DecodeImage", "VCA_Data", "VCA_Length", "VCA_Dest", "VCA_OutputPitch")
+@pytest.mark.videocore
 def test_jpeg_decode(device, material, baselines, artifacts):
     """VC_DecodeImage of a 1920x1080 baseline JPEG, against ffmpeg's decode; its time."""
     r = vctest(device, f"IMAGE {material.ram('pic.jpg')} OUT RAM:hw/pic.ppm")
@@ -38,6 +39,7 @@ def test_jpeg_decode(device, material, baselines, artifacts):
     baselines.check_near("jpeg_1080p.image.us", us, higher=False, tolerance="25%")
 
 
+@pytest.mark.videocore
 def test_jpeg_size_hint(device, material, baselines, artifacts):
     """A 640x480 JPEG, its size also the call's hint: the picture must not be lost (-8)."""
     r = vctest(device, f"IMAGE {material.ram('pic640.jpg')} OUT RAM:hw/pic640.ppm")
@@ -47,6 +49,7 @@ def test_jpeg_size_hint(device, material, baselines, artifacts):
     baselines.check_near("jpeg_640.psnr_db", round(score, 1), higher=True, tolerance=2.0)
 
 
+@pytest.mark.videocore
 def test_jpeg_scaled(device, material, baselines, artifacts):
     """VC_DecodeImage scaled to 320x240 on the way."""
     r = vctest(device, f"IMAGE {material.ram('pic.jpg')} OUT RAM:hw/small.ppm OUTWIDTH 320 OUTHEIGHT 240")
@@ -57,6 +60,7 @@ def test_jpeg_scaled(device, material, baselines, artifacts):
 
 
 @pytest.mark.covers("VCA_DestRect")
+@pytest.mark.videocore
 def test_jpeg_decode_to_a_place(device, material, artifacts):
     """VC_DecodeImage into a rectangle of a larger frame: the picture is scaled into the rectangle, where the
     rectangle says, and what the frame held over it and left of its first row stays."""
@@ -77,6 +81,7 @@ def frame0_src(material):
 
 @pytest.mark.smoke
 @pytest.mark.covers("VC_ConvertImage", "VCA_InputPitch")
+@pytest.mark.videocore
 def test_convert_rgb16_720p(device, material, baselines, artifacts):
     """VC_ConvertImage: I420 1080p to RGB16 720p, against ffmpeg's."""
     frame = derived(device, material, "frame.i420")
@@ -89,6 +94,7 @@ def test_convert_rgb16_720p(device, material, baselines, artifacts):
 
 
 @pytest.mark.parametrize("size", [(320, 180), (3840, 2160)])
+@pytest.mark.videocore
 def test_convert_limits(device, material, baselines, artifacts, size):
     """The scaler's limits: 320x180 and 3840x2160 RGB24; a refusal is a fact of the hardware, pinned by the baseline."""
     w, h = size
@@ -102,6 +108,7 @@ def test_convert_limits(device, material, baselines, artifacts, size):
         baselines.check_near(f"convert_{w}x{h}.psnr_db", round(score, 1), higher=True, tolerance=2.0)
 
 
+@pytest.mark.videocore
 def test_convert_800_rows(device, material, baselines, artifacts):
     """An I420 picture 800 pixels wide (rows of whole 32, not 64) to RGB24: the converter's own input pitch."""
     r = vctest(device, f"CONVERT {material.ram('frame800.i420')} WIDTH 800 HEIGHT 600 OUTFORMAT RGB24 OUT RAM:hw/c800.ppm")
@@ -122,6 +129,7 @@ def camera_src(material, name, w, h, fmt):
 
 @pytest.mark.parametrize("name, w, h, fmt", [("frame640.yuyv", 640, 480, "YUYV"), ("frame640.nv12", 640, 480, "NV12"),
                                              ("frame1080.nv12", 1920, 1080, "NV12")], ids=["yuyv640", "nv12-640", "nv12-1080"])
+@pytest.mark.videocore
 def test_convert_camera_formats(device, material, baselines, artifacts, name, w, h, fmt):
     """A camera's YUYV and NV12 to RGB24, NV12's chroma right after its 1080 rows as a camera sends it; read as full-range BT.601, the firmware's only reading."""
     r = vctest(device, f"CONVERT {material.ram(name)} WIDTH {w} HEIGHT {h} FORMAT {fmt} OUTFORMAT RGB24 OUT RAM:hw/cam.ppm", 60)
@@ -134,6 +142,7 @@ def test_convert_camera_formats(device, material, baselines, artifacts, name, w,
 
 @pytest.mark.parametrize("name, w, h", [("frame640.yuyv", 640, 480), ("frame720.yuyv", 1280, 720)], ids=["640x480", "1280x720"])
 @pytest.mark.covers("VC_ImportFrame")
+@pytest.mark.videocore
 def test_converter_session_rate(device, material, baselines, artifacts, record_property, name, w, h):
     """A camera's YUYV through a converter session into a screen's BGRA32, 150 times: at least 30 a second, what a preview needs."""
     r = vctest(device, f"CONVERT {material.ram(name)} WIDTH {w} HEIGHT {h} FORMAT YUYV OUTFORMAT BGRA32 COUNT 150 OUT RAM:hw/rate.raw", 120)
@@ -156,6 +165,7 @@ def test_converter_refuses_unlisted(device, material):
 
 @pytest.mark.smoke
 @pytest.mark.covers("VC_EncodeImage", "VCA_DestSize", "VCA_Quality")
+@pytest.mark.videocore
 def test_jpeg_encode(device, material, baselines, artifacts, record_property):
     """VC_EncodeImage: a 1080p frame to a JPEG at quality 80, which ffmpeg decodes back close to the frame."""
     frame = derived(device, material, "frame.i420")
@@ -170,6 +180,7 @@ def test_jpeg_encode(device, material, baselines, artifacts, record_property):
     baselines.check_near("jpeg_encode_q80.psnr_db", round(psnr(got, ref), 1), higher=True, tolerance=2.0)
 
 
+@pytest.mark.videocore
 def test_progressive_refused(device, material):
     """A progressive JPEG is refused (or given up at the call's timeout), no hang, nothing left behind."""
     r = vctest(device, f"IMAGE {material.ram('prog.jpg')} OUT RAM:hw/prog.ppm", 40)
@@ -207,6 +218,7 @@ def native_params():
 
 
 @pytest.mark.parametrize("name,extra,least,with_alpha", native_params())
+@pytest.mark.videocore
 def test_still_native(device, material, record_property, name, extra, least, with_alpha):
     """Every format to RGBA at its own size, straight from the decoder: lossless ones exact, JPEG and GIF by PSNR."""
     code, us, r, raw = still_decode(device, material, name, "RGBA32", extra=extra)
@@ -225,6 +237,7 @@ def test_still_native(device, material, record_property, name, extra, least, wit
 @pytest.mark.slow
 @pytest.mark.parametrize("name,fmt,size,extra,least", [pytest.param(*p, id=f"{p[0]}-{p[1]}{'-%dx%d' % p[2] if p[2] else ''}")
                                                         for p in STILL_COMPOSED])
+@pytest.mark.videocore
 def test_still_composed(device, material, record_property, name, fmt, size, extra, least):
     """Formats and sizes the decoder does not write: the converter after it (VC_DecodeImage composes them)."""
     code, us, r, raw = still_decode(device, material, name, fmt, size, extra)
@@ -243,6 +256,7 @@ def test_still_composed(device, material, record_property, name, fmt, size, extr
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name,extra", [pytest.param(*p, id=p[0]) for p in STILL_REFUSED])
+@pytest.mark.videocore
 def test_still_refused(device, material, name, extra):
     """What the decoder gets wrong or dies on is refused from the header at once (-6)."""
     code, us, r, _ = still_decode(device, material, name, "RGBA32", extra=extra, fetch=False)
@@ -251,6 +265,7 @@ def test_still_refused(device, material, name, extra):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name,extra", [pytest.param(*p, id=p[0]) for p in STILL_CUT])
+@pytest.mark.videocore
 def test_still_cut_short(device, material, name, extra):
     """A picture cut at 70 percent: refused as incomplete (-8), at once."""
     code, us, r, _ = still_decode(device, material, name, "RGBA32", extra=extra, fetch=False)
@@ -262,6 +277,7 @@ def test_still_cut_short(device, material, name, extra):
                                            ("j6000.jpg", "RGBA32", 0), ("jhuge.jpg", "RGBA32", 0), ("j420.jpg", "RGBA32", 0)],
                          ids=["8000x6000-i420", "6016x4000-rgba", "4000x3000-rgb24-composed", "6000x4000-rgba-composed",
                               "8000x6000-rgba", "small-after"])
+@pytest.mark.videocore
 def test_still_big(device, material, record_property, name, fmt, want):
     """Big pictures straight and through the converter, 8000x6000 to RGBA (192 MB) past what a bulk carries; a small one decodes after."""
     code, us, r, _ = still_decode(device, material, name, fmt, fetch=False)
@@ -271,6 +287,7 @@ def test_still_big(device, material, record_property, name, fmt, want):
         assert r.has("image.written"), "nothing written"
 
 
+@pytest.mark.videocore
 def test_still_1080p_time(device, material, baselines):
     """A 1080p JPEG to RGB24 by the image call: its time (best of three), against the baseline and under 300 ms."""
     us = still_time(device, material, "j1080.jpg", "RGB24")
@@ -299,6 +316,7 @@ def test_image_header(device, material, name):
     assert got == HEADERS[name], f"header {got}, wanted {HEADERS[name]}"
 
 
+@pytest.mark.videocore
 def test_example_viewer(device, material):
     """VCShow, the picture example: the bars in a window until Ctrl-C; a progressive JPEG falls back at once (return code 5)."""
     picture = material.ram("pattern.jpg")
@@ -318,6 +336,7 @@ def test_example_viewer(device, material):
 
 
 @pytest.mark.covers("VCA_Timeout")
+@pytest.mark.videocore
 def test_image_call_gives_up_at_its_timeout(device, material):
     """VCA_Timeout of 1 ms on a 1080p JPEG: the call gives up with VCERR_TIMEOUT (-7); nothing stays behind, and the
     next call decodes."""
@@ -332,6 +351,7 @@ def test_image_call_gives_up_at_its_timeout(device, material):
 
 
 @pytest.mark.covers("VCA_SourceRect")
+@pytest.mark.videocore
 def test_convert_part_of_the_picture(device, artifacts):
     """VCA_SourceRect: one bar of the colour bars converted alone fills the whole output, scaled up, in its colour."""
     bar = pattern(BARS_W, BARS_H)[1][BAR]

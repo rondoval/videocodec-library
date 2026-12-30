@@ -235,6 +235,7 @@ def test_records_the_bars(device, driver_log, artifacts, record_property, depth)
 
 
 @pytest.mark.parametrize("fmt", ["RGB16", "RGB24", "BGR24", "BGRA32", "RGBA32"])
+@pytest.mark.videocore
 def test_isp_reads_each_format(device, artifacts, record_property, fmt):
     """Each screen format, 1080 rows from memory, through the ISP into I420: its byte order right and every row taken."""
     raw, out = f"RAM:hw/bars.{fmt}", f"RAM:hw/bars-{fmt}.i420"
@@ -253,6 +254,7 @@ def test_isp_reads_each_format(device, artifacts, record_property, fmt):
     assert best == ISP_READING and error < 8, f"{fmt}: the bars: {errors}"
 
 
+@pytest.mark.videocore
 def test_scaled(device, artifacts, record_property):
     """SIZE: a 1080p screen to 1280x720 through the ISP, the bars still right."""
     with showing(device):
@@ -267,6 +269,7 @@ def test_scaled(device, artifacts, record_property):
     assert not problems, problems
 
 
+@pytest.mark.videocore
 def test_width_needing_wider_rows(device, artifacts, record_property):
     """800 wide: the ISP's I420 rows are whole 64 pixels, so the frames are wider than the picture."""
     with showing(device):
@@ -307,6 +310,7 @@ def test_rows_it_cannot_read(device, artifacts, record_property):
     ("FPS 60", 10, "level 4.0"),
     ("SCREEN NoSuchScreen", 10, "public screen"),
 ], ids=["bitrate", "bitrate-wraps", "size-syntax", "size-odd", "still-size-small", "still-size-huge", "fps", "too-big", "too-fast", "no-screen"])
+@pytest.mark.videocore
 def test_refused_in_plain_words(device, args, code, words):
     """What cannot be done says why and leaves nothing behind."""
     with showing(device):
@@ -327,6 +331,7 @@ def test_too_long_is_refused(device, args, words):
 
 
 @pytest.mark.slow
+@pytest.mark.videocore
 def test_sustained(device, artifacts, record_property):
     """A minute of 1080p at 30 pictures a second: ticks dropped, the 68k's share, what the VPU has left."""
     with showing(device):
@@ -339,6 +344,7 @@ def test_sustained(device, artifacts, record_property):
 
 
 @pytest.mark.slow
+@pytest.mark.videocore
 def test_worst_case_picture(device, artifacts, record_property):
     """Noise that changes all the time at the highest bit rate, into RAM:: every tick taken, and key frames too big for
     one packet arrive whole: they come in pieces of the same time and key flag, the last ending the picture."""
@@ -448,6 +454,7 @@ def test_the_clock_across_the_timers_wrap(device, artifacts, record_property):
     assert min(gaps) > 0 and max(gaps) < 1000, "a jump in the file's times"
 
 
+@pytest.mark.videocore
 def test_a_full_disk(device, artifacts, record_property):
     """A small FFS volume filling up: the take ends in plain words, nothing hangs, and what reached the disk plays."""
     with small_ffs(device) as volume:
@@ -467,6 +474,7 @@ def test_a_full_disk(device, artifacts, record_property):
     assert len(times) > 100, "what reached the disk does not play"
 
 
+@pytest.mark.videocore
 def test_a_screen_stepping_back_pauses(device, artifacts, record_property):
     """Behind the others for three seconds: no pictures of another screen, a gap, then the screen again, or a clean end if it moved."""
     job = device.start("VCTest", f"SCREEN WIDTH {W} HEIGHT {H} DEPTH 32 SECONDS 20 BACK 5")
@@ -487,6 +495,7 @@ def test_a_screen_stepping_back_pauses(device, artifacts, record_property):
     assert not judge_bars(rgb_picture(mkv, len(times) - 2, W, H), bars), "the screen again at the end"
 
 
+@pytest.mark.videocore
 def test_stop_while_paused(device, artifacts, record_property):
     """Ctrl-C with the screen behind the others: a finished file, seekable."""
     screen = device.start("VCTest", f"SCREEN WIDTH {W} HEIGHT {H} DEPTH 32 SECONDS 20 BACK 5")
@@ -504,6 +513,7 @@ def test_stop_while_paused(device, artifacts, record_property):
     assert frames > 0 and float(stream_fields(mkv)["duration"]) > 0, "a finished file"
 
 
+@pytest.mark.videocore
 def test_the_screen_closing_during_a_take(device, artifacts, record_property):
     """The screen closed under a running take: it counts as hidden, and the take ends as asked with a whole file."""
     screen = device.start("VCTest", f"SCREEN WIDTH {W} HEIGHT {H} DEPTH 32 SECONDS 6")
@@ -547,6 +557,7 @@ def beside_a_take(device, artifacts, record_property, n, text, mkv):
     assert n["dropped"] <= (n["pictures"] + n["dropped"]) // 4, f"the other work took the recording's place: {text}"
 
 
+@pytest.mark.videocore
 def test_beside_a_player_that_outlasts_it(device, material, artifacts, record_property):
     """A 1080p video playing in a window behind the screen, through the take and past its end."""
     player = device.start("VPUPlay", f"{material.ram('clip42.h264')} WINDOW LOOP")
@@ -561,6 +572,7 @@ def test_beside_a_player_that_outlasts_it(device, material, artifacts, record_pr
     beside_a_take(device, artifacts, record_property, n, text, mkv)
 
 
+@pytest.mark.videocore
 def test_beside_a_player_that_ends_first(device, material, artifacts, record_property):
     """A video opened during the take and finished before it: the take runs on after the player's session closes."""
     with showing(device):
@@ -574,6 +586,7 @@ def test_beside_a_player_that_ends_first(device, material, artifacts, record_pro
     beside_a_take(device, artifacts, record_property, n, text, mkv)
 
 
+@pytest.mark.videocore
 def test_beside_a_decode_at_full_speed(device, material, artifacts, record_property):
     """The decoder flat out, no display: the worst a video can ask of the VPU, its pictures still bit exact."""
     clip = material.ram("clip42.h264")
@@ -589,6 +602,7 @@ def test_beside_a_decode_at_full_speed(device, material, artifacts, record_prope
     beside_a_take(device, artifacts, record_property, n, text, mkv)
 
 
+@pytest.mark.videocore
 def test_beside_a_page_of_jpegs(device, material, artifacts, record_property):
     """Large JPEGs loading through vcjpeg.datatype, a process each, during the take: they queue, and all of them load."""
     with showing(device):
@@ -602,6 +616,7 @@ def test_beside_a_page_of_jpegs(device, material, artifacts, record_property):
     beside_a_take(device, artifacts, record_property, n, text, mkv)
 
 
+@pytest.mark.videocore
 def test_stop_at_any_moment(device, artifacts, record_property):
     """Ctrl-C five times at no particular moment, pictures in flight or not: finished files every time."""
     with showing(device):
@@ -620,6 +635,7 @@ def test_stop_at_any_moment(device, artifacts, record_property):
 
 
 @pytest.mark.smoke
+@pytest.mark.videocore
 def test_still(device, artifacts, record_property):
     """One JPEG of the screen: the bars right."""
     with showing(device):
@@ -633,6 +649,7 @@ def test_still(device, artifacts, record_property):
     assert not problems, problems
 
 
+@pytest.mark.videocore
 def test_commodity(device, artifacts, record_property):
     """The hot keys: start, a still in the middle, stop, again; numbered files, Ctrl-C ending it with a recording under way."""
     with showing(device):
@@ -687,6 +704,7 @@ def a_take(device, start=KEY_R, stop=KEY_S, seconds=3):
 
 @pytest.mark.covers("settings: TO", "settings: SIZE", "settings: FPS", "settings: BITRATE", "settings: STARTKEY",
                     "settings: STOPKEY")
+@pytest.mark.videocore
 def test_saved_settings(device, artifacts, record_property):
     """What the settings file says is what the commodity does: the name, the size, the rate, the bit rate and the keys."""
     saved = "TO = RAM:hw/saved\nSIZE = 1280x720\nFPS = 25\nBITRATE = 2000\nSTARTKEY = ctrl alt f\nSTOPKEY = ctrl alt h\n"
@@ -701,6 +719,7 @@ def test_saved_settings(device, artifacts, record_property):
 
 
 @pytest.mark.covers("settings: STILLKEY")
+@pytest.mark.videocore
 def test_a_saved_still_key(device, artifacts):
     """STILLKEY in the settings file takes the still; the default key no longer does."""
     with commodity(device, saved="TO = RAM:hw/kept-still\nSTILLKEY = ctrl alt j\n"):
@@ -714,6 +733,7 @@ def test_a_saved_still_key(device, artifacts):
     assert decode_errors(still) == ""
 
 
+@pytest.mark.videocore
 def test_arguments_beat_the_saved_settings(device, artifacts):
     """An argument holds for the run, and the file stays as it was."""
     saved = "TO = RAM:hw/saved\nFPS = 25\n"
@@ -725,6 +745,7 @@ def test_arguments_beat_the_saved_settings(device, artifacts):
     assert device.download(PREFS).decode() == saved
 
 
+@pytest.mark.videocore
 def test_one_shot_ignores_the_saved_settings(device, artifacts):
     """A script gets what it asks for, whatever the commodity was told."""
     device.upload_bytes(PREFS, b"SIZE = 640x360\nFPS = 25\n")
@@ -739,6 +760,7 @@ def test_the_file_is_named(device):
     assert rc == 20 and "TO" in text, f"rc {rc}: {text}"
 
 
+@pytest.mark.videocore
 def test_commodity_needs_no_name(device, artifacts):
     """Nothing saved and nothing given: takes go to RAM:grab."""
     with commodity(device):
@@ -747,6 +769,7 @@ def test_commodity_needs_no_name(device, artifacts):
 
 
 @pytest.mark.covers("settings: SECONDS")
+@pytest.mark.videocore
 def test_a_key_turned_off(device, artifacts):
     """NONE means no such key: the take ends by its time limit, not by the Stop key that was the default."""
     with commodity(device, saved="TO = RAM:hw/limit\nSTOPKEY = NONE\nSECONDS = 2\n"):
@@ -757,6 +780,7 @@ def test_a_key_turned_off(device, artifacts):
     assert float(stream_fields(fetch(device, artifacts, "RAM:hw/limit-0001.mkv", "limit.mkv"))["duration"]) > 1.8
 
 
+@pytest.mark.videocore
 def test_a_bad_saved_key(device, artifacts):
     """A key that describes nothing costs the file's keys, not the commodity."""
     with commodity(device, saved="TO = RAM:hw/fell\nSTARTKEY = no such key\n"):
@@ -764,6 +788,7 @@ def test_a_bad_saved_key(device, artifacts):
     assert stream_fields(fetch(device, artifacts, "RAM:hw/fell-0001.mkv", "fell.mkv"))["width"] == str(W)
 
 
+@pytest.mark.videocore
 def test_too_long_in_the_file(device, artifacts):
     """A saved value that does not fit leaves what was there, not the first of it."""
     with commodity(device, saved=f"TO = RAM:hw/kept\nTO = RAM:hw/{'a' * 300}\n"):
@@ -801,6 +826,7 @@ def test_a_second_start_shows_the_window(device):
         job.stop()
 
 
+@pytest.mark.videocore
 def test_plays_back_through_the_vpu(device, artifacts, record_property):
     """What was recorded, on the VideoCore's own decoder and display path: the bars right on screen, so full range survives it."""
     with showing(device):

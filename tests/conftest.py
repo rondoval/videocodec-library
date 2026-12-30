@@ -22,3 +22,20 @@ from videocodectest import suite  # noqa: E402
 
 plugin.configure(suite.suite("videocodec-library", suite.COMPONENT, TESTS))
 pytest_plugins = ["emu68test.plugin", "videocodectest.plugin"]
+
+
+@pytest.fixture(scope="session")
+def videocore_codecs(device) -> int:
+    """How many rows videocore.codec has in the codec table: none on a machine without the VideoCore's codecs (a Pi 5)."""
+    from videocodectest.tools import vctest
+    r = vctest(device, "CODECS", 30)
+    assert r.passed, r.kv.get("fail")
+    return sum(1 for row in r.group("codec") if row.get("backend") == "videocore.codec")
+
+
+@pytest.fixture(autouse=True)
+def videocore_or_skip(request):
+    """A test marked videocore is of the VideoCore's own codecs (H.264, MJPEG, the stills, the ISP, the encoders):
+    skipped where videocore.codec lists none. The hardware is absent there, not a tool missing."""
+    if request.node.get_closest_marker("videocore") is not None and not request.getfixturevalue("videocore_codecs"):
+        pytest.skip("no VideoCore codecs on this machine (a Pi 5)")

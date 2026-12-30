@@ -1,61 +1,432 @@
 {
-  "amiga-pi4": {
-    "convert_320x180.convert.rc": 0,
-    "convert_320x180.psnr_db": 41.8,
-    "convert_3840x2160.convert.rc": 0,
-    "convert_3840x2160.psnr_db": 42.1,
-    "convert_720p_rgb16.psnr_db": 36.0,
-    "convert_800x600.psnr_db": 48.7,
-    "datatype_j1080.jpg.psnr_db": 47.8,
-    "datatype_j1080.jpg.us": 112157,
-    "datatype_j420.jpg.psnr_db": 48.8,
-    "datatype_j420.jpg.us": 25048,
-    "datatype_jodd.jpg.psnr_db": 47.8,
-    "datatype_jodd.jpg.us": 129009,
-    "decoder_alone.decode.fps": 86.1,
-    "fullscreen.play.fps": 28.5,
-    "h264_encode_4mbit.encode.fps": 49.8,
-    "h264_encode_4mbit.psnr_db": 52.3,
-    "jpeg_1080p.image.us": 127116,
-    "jpeg_1080p.psnr_db": 48.4,
-    "jpeg_640.psnr_db": 48.0,
-    "jpeg_encode_q80.psnr_db": 67.4,
-    "jpeg_scaled_320.psnr_db": 41.4,
-    "level.l-1080x1920.frames": 30,
-    "level.l-1872x1120.frames": 30,
-    "level.l-1904x1104.frames": 0,
-    "level.l-1920x1200.frames": 0,
-    "level.l-1936x1072.frames": 30,
-    "level.l-1984x768.frames": 30,
-    "level.l-2032x768.frames": 30,
-    "level.l-2048x1080.frames": 0,
-    "level.l-2048x768.frames": 0,
-    "level.l-2560x1440.frames": 0,
-    "level.l-3840x2160.frames": 0,
-    "level.l-base.decode.fps": 85.1,
-    "level.l-base.frames": 60,
-    "level.l-high10.frames": 0,
-    "level.l-high422.frames": 0,
-    "level.l-level3.frames": 60,
-    "level.l-level5.frames": 60,
-    "level.l-level51.frames": 60,
-    "level.l-level52.frames": 60,
-    "level.l-level6.frames": 60,
-    "level.l-level61.frames": 60,
-    "level.l-level62.frames": 60,
-    "level.l-rate41.decode.fps": 43.3,
-    "level.l-rate41.frames": 60,
-    "level.l-rate42.decode.fps": 66.5,
-    "level.l-rate42.frames": 120,
-    "level.l-rate5.decode.fps": 30.7,
-    "level.l-rate5.frames": 120,
-    "level.l-ref16.frames": 60,
-    "level.l-ref8.frames": 60,
-    "still_1080p_rgb24.image.us": 130525,
-    "zero_copy_aligned.image.us": 121599,
-    "zero_copy_aligned.psnr_db": 47.8,
-    "zero_copy_misaligned.image.us": 130292,
-    "zero_copy_misaligned.psnr_db": 47.8
+  "amiga-cm4": {
+    "convert_320x180.convert.rc": {
+      "median": 0
+    },
+    "convert_320x180.psnr_db": {
+      "median": 41.8
+    },
+    "convert_3840x2160.convert.rc": {
+      "median": 0
+    },
+    "convert_3840x2160.psnr_db": {
+      "median": 42.1
+    },
+    "convert_720p_rgb16.psnr_db": {
+      "median": 36.0
+    },
+    "convert_800x600.psnr_db": {
+      "median": 48.7
+    },
+    "convert_frame1080.nv12.psnr_db": {
+      "median": 47.3
+    },
+    "convert_frame640.nv12.psnr_db": {
+      "median": 46.5
+    },
+    "convert_frame640.yuyv.psnr_db": {
+      "median": 48.9
+    },
+    "converter_1280x720.fps": {
+      "median": 449.1
+    },
+    "converter_640x480.fps": {
+      "median": 797.8
+    },
+    "datatype_j1080.jpg.psnr_db": {
+      "median": 47.8
+    },
+    "datatype_j1080.jpg.us": {
+      "median": 93542
+    },
+    "datatype_j420.jpg.psnr_db": {
+      "median": 48.8
+    },
+    "datatype_j420.jpg.us": {
+      "median": 14636
+    },
+    "datatype_jodd.jpg.psnr_db": {
+      "median": 47.8
+    },
+    "datatype_jodd.jpg.us": {
+      "median": 103194
+    },
+    "decoder_alone.decode.fps": {
+      "median": 87.0
+    },
+    "fullscreen.play.fps": {
+      "median": 30.0
+    },
+    "h264_encode_4mbit.encode.fps": {
+      "median": 50.8
+    },
+    "h264_encode_4mbit.psnr_db": {
+      "median": 52.3
+    },
+    "jpeg_1080p.image.us": {
+      "median": 101847
+    },
+    "jpeg_1080p.psnr_db": {
+      "median": 48.4
+    },
+    "jpeg_640.psnr_db": {
+      "median": 48.0
+    },
+    "jpeg_encode_q80.psnr_db": {
+      "median": 67.4
+    },
+    "jpeg_scaled_320.psnr_db": {
+      "median": 41.4
+    },
+    "level.l-1080x1920.frames": {
+      "median": 30
+    },
+    "level.l-1872x1120.frames": {
+      "median": 30
+    },
+    "level.l-1904x1104.frames": {
+      "median": 0
+    },
+    "level.l-1920x1200.frames": {
+      "median": 0
+    },
+    "level.l-1936x1072.frames": {
+      "median": 30
+    },
+    "level.l-1984x768.frames": {
+      "median": 30
+    },
+    "level.l-2032x768.frames": {
+      "median": 30
+    },
+    "level.l-2048x1080.frames": {
+      "median": 0
+    },
+    "level.l-2048x768.frames": {
+      "median": 0
+    },
+    "level.l-2560x1440.frames": {
+      "median": 0
+    },
+    "level.l-3840x2160.frames": {
+      "median": 0
+    },
+    "level.l-base.decode.fps": {
+      "median": 85.4
+    },
+    "level.l-base.frames": {
+      "median": 60
+    },
+    "level.l-high10.frames": {
+      "median": 0
+    },
+    "level.l-high422.frames": {
+      "median": 0
+    },
+    "level.l-level3.frames": {
+      "median": 60
+    },
+    "level.l-level5.frames": {
+      "median": 60
+    },
+    "level.l-level51.frames": {
+      "median": 60
+    },
+    "level.l-level52.frames": {
+      "median": 60
+    },
+    "level.l-level6.frames": {
+      "median": 60
+    },
+    "level.l-level61.frames": {
+      "median": 60
+    },
+    "level.l-level62.frames": {
+      "median": 60
+    },
+    "level.l-rate41.decode.fps": {
+      "median": 55.9
+    },
+    "level.l-rate41.frames": {
+      "median": 60
+    },
+    "level.l-rate42.decode.fps": {
+      "median": 80.3
+    },
+    "level.l-rate42.frames": {
+      "median": 120
+    },
+    "level.l-rate5.decode.fps": {
+      "median": 44.9
+    },
+    "level.l-rate5.frames": {
+      "median": 120
+    },
+    "level.l-ref16.frames": {
+      "median": 60
+    },
+    "level.l-ref8.frames": {
+      "median": 60
+    },
+    "still_1080p_rgb24.image.us": {
+      "median": 101998
+    }
   },
-  "format": 1
+  "amiga-pi4": {
+    "convert_320x180.convert.rc": {
+      "median": 0.0
+    },
+    "convert_320x180.psnr_db": {
+      "median": 41.8
+    },
+    "convert_3840x2160.convert.rc": {
+      "median": 0.0
+    },
+    "convert_3840x2160.psnr_db": {
+      "median": 42.1
+    },
+    "convert_720p_rgb16.psnr_db": {
+      "median": 36.0
+    },
+    "convert_800x600.psnr_db": {
+      "median": 48.7
+    },
+    "datatype_j1080.jpg.psnr_db": {
+      "median": 47.8
+    },
+    "datatype_j1080.jpg.us": {
+      "median": 112157.0
+    },
+    "datatype_j420.jpg.psnr_db": {
+      "median": 48.8
+    },
+    "datatype_j420.jpg.us": {
+      "median": 25048.0
+    },
+    "datatype_jodd.jpg.psnr_db": {
+      "median": 47.8
+    },
+    "datatype_jodd.jpg.us": {
+      "median": 129009.0
+    },
+    "decoder_alone.decode.fps": {
+      "median": 86.1
+    },
+    "fullscreen.play.fps": {
+      "median": 28.5
+    },
+    "h264_encode_4mbit.encode.fps": {
+      "median": 49.8
+    },
+    "h264_encode_4mbit.psnr_db": {
+      "median": 52.3
+    },
+    "jpeg_1080p.image.us": {
+      "median": 127116.0
+    },
+    "jpeg_1080p.psnr_db": {
+      "median": 48.4
+    },
+    "jpeg_640.psnr_db": {
+      "median": 48.0
+    },
+    "jpeg_encode_q80.psnr_db": {
+      "median": 67.4
+    },
+    "jpeg_scaled_320.psnr_db": {
+      "median": 41.4
+    },
+    "level.l-1080x1920.frames": {
+      "median": 30.0
+    },
+    "level.l-1872x1120.frames": {
+      "median": 30.0
+    },
+    "level.l-1904x1104.frames": {
+      "median": 0.0
+    },
+    "level.l-1920x1200.frames": {
+      "median": 0.0
+    },
+    "level.l-1936x1072.frames": {
+      "median": 30.0
+    },
+    "level.l-1984x768.frames": {
+      "median": 30.0
+    },
+    "level.l-2032x768.frames": {
+      "median": 30.0
+    },
+    "level.l-2048x1080.frames": {
+      "median": 0.0
+    },
+    "level.l-2048x768.frames": {
+      "median": 0.0
+    },
+    "level.l-2560x1440.frames": {
+      "median": 0.0
+    },
+    "level.l-3840x2160.frames": {
+      "median": 0.0
+    },
+    "level.l-base.decode.fps": {
+      "median": 85.1
+    },
+    "level.l-base.frames": {
+      "median": 60.0
+    },
+    "level.l-high10.frames": {
+      "median": 0.0
+    },
+    "level.l-high422.frames": {
+      "median": 0.0
+    },
+    "level.l-level3.frames": {
+      "median": 60.0
+    },
+    "level.l-level5.frames": {
+      "median": 60.0
+    },
+    "level.l-level51.frames": {
+      "median": 60.0
+    },
+    "level.l-level52.frames": {
+      "median": 60.0
+    },
+    "level.l-level6.frames": {
+      "median": 60.0
+    },
+    "level.l-level61.frames": {
+      "median": 60.0
+    },
+    "level.l-level62.frames": {
+      "median": 60.0
+    },
+    "level.l-rate41.decode.fps": {
+      "median": 43.3
+    },
+    "level.l-rate41.frames": {
+      "median": 60.0
+    },
+    "level.l-rate42.decode.fps": {
+      "median": 66.5
+    },
+    "level.l-rate42.frames": {
+      "median": 120.0
+    },
+    "level.l-rate5.decode.fps": {
+      "median": 30.7
+    },
+    "level.l-rate5.frames": {
+      "median": 120.0
+    },
+    "level.l-ref16.frames": {
+      "median": 60.0
+    },
+    "level.l-ref8.frames": {
+      "median": 60.0
+    },
+    "still_1080p_rgb24.image.us": {
+      "median": 130525.0
+    },
+    "zero_copy_aligned.image.us": {
+      "median": 121599.0
+    },
+    "zero_copy_aligned.psnr_db": {
+      "median": 47.8
+    },
+    "zero_copy_misaligned.image.us": {
+      "median": 130292.0
+    },
+    "zero_copy_misaligned.psnr_db": {
+      "median": 47.8
+    }
+  },
+  "amiga-pi5": {
+    "datatype_j1080.jpg.psnr_db": {
+      "median": 46.6
+    },
+    "datatype_j1080.jpg.us": {
+      "median": 34545
+    },
+    "datatype_j420.jpg.psnr_db": {
+      "median": 48.8
+    },
+    "datatype_j420.jpg.us": {
+      "median": 9742
+    },
+    "datatype_jodd.jpg.psnr_db": {
+      "median": 46.3
+    },
+    "datatype_jodd.jpg.us": {
+      "median": 36085
+    },
+    "pisp_10-1920x1080_to_1280x720.psnr_db": {
+      "median": 35.3
+    },
+    "pisp_10-1920x1080_to_1920x1080.psnr_db": {
+      "median": 38.5
+    },
+    "pisp_10-3840x2160_to_1920x1080.psnr_db": {
+      "median": 42.8
+    },
+    "pisp_1080p.fps": {
+      "median": 274.7
+    },
+    "pisp_8-1280x720_to_1280x720.psnr_db": {
+      "median": 51.5
+    },
+    "pisp_8-1280x720_to_1920x1080.psnr_db": {
+      "median": 32.1
+    },
+    "pisp_8-1920x1080_to_1280x720.psnr_db": {
+      "median": 35.3
+    },
+    "pisp_8-1920x1080_to_176x144.psnr_db": {
+      "median": 32.6
+    },
+    "pisp_8-1920x1080_to_1920x540.psnr_db": {
+      "median": 33.1
+    },
+    "pisp_8-1920x1080_to_2560x1440.psnr_db": {
+      "median": 33.3
+    },
+    "pisp_8-1920x1080_to_416x240.psnr_db": {
+      "median": 35.4
+    },
+    "pisp_8-1920x1080_to_640x360.psnr_db": {
+      "median": 35.6
+    },
+    "pisp_8-1920x1080_to_960x1080.psnr_db": {
+      "median": 38.8
+    },
+    "pisp_8-1920x1080_to_960x540.psnr_db": {
+      "median": 40.4
+    },
+    "pisp_8-3840x2160_to_1920x1080.psnr_db": {
+      "median": 42.8
+    },
+    "pisp_8-3840x2160_to_3840x2160.psnr_db": {
+      "median": 51.5
+    },
+    "pisp_8-3840x2160_to_640x360.psnr_db": {
+      "median": 36.6
+    },
+    "pisp_8-854x480_to_1920x1080.psnr_db": {
+      "median": 31.1
+    },
+    "pisp_8-854x480_to_854x480.psnr_db": {
+      "median": 51.5
+    },
+    "pisp_h265_1080p.fps": {
+      "median": 165.4
+    },
+    "pisp_h265_10_1080p.fps": {
+      "median": 141.7
+    },
+    "pisp_h265_10_4k.fps": {
+      "median": 35.8
+    }
+  },
+  "format": 2
 }

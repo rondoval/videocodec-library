@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * pisp-disabled.dts - no board: a Pi 5 whose tree has the PiSP Back End switched off.
+ */
+/include/ "pi5-guest.dts"
+
+/ {
+	axi {
+		pisp_be@880000 {
+			status = "disabled";
+		};
+	};
+};

@@ -9,7 +9,7 @@ import pytest
 from videocodectest.material import LEVEL_DECLARED, LEVEL_FPS, LEVEL_RATES, LEVEL_REFS, LEVEL_SIZES, describe, ffmpeg
 from videocodectest.tools import assert_nothing_left, vctest
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.videocore]  # the VideoCore's H.264 and MJPEG decoders: a Pi 5 has none
 
 MJPEG_SIZES = [(1920, 1080, False), (2560, 1440, False), (4096, 1024, False), (1024, 1920, False),  # width, height, refused
                (4112, 1024, True), (1024, 1922, True), (1024, 1936, True), (3840, 2160, True)]

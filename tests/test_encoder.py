@@ -8,6 +8,8 @@ from videocodectest.pictures import judge_bars, key_frames, pattern, psnr, raw_b
 from videocodectest.tools import assert_nothing_left, derived, vctest
 from test_vcgrab import rgb_picture, stream_fields
 
+pytestmark = pytest.mark.videocore  # every test here is of the VideoCore's codecs: a Pi 5 has none
+
 W, H = 640, 360     # the bars through the ISP
 PICTURES = 12
 PACKET = 512 * 1024 # a key frame of noise is over 1 MB

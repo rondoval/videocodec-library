@@ -542,7 +542,7 @@ int do_convert(struct tool *t, LONG *args)
 	ULONG ofmt = ofmt_name != NULL ? format_of_name(ofmt_name) : VCF_RGB24;
 	if (!convert_arguments_ok(t, fmt, ofmt, w, h))
 	{
-		kv_str("fail", "CONVERT needs WIDTH, HEIGHT, a FORMAT and an OUTFORMAT; COLORSPACE: BT601, BT709, JPEG or BT709FULL");
+		kv_str("fail", "CONVERT needs WIDTH, HEIGHT, a FORMAT and an OUTFORMAT; COLORSPACE: BT601, BT709, JPEG, BT709FULL, BT2020 or BT2020FULL");
 		return RETURN_FAIL;
 	}
 	ULONG ow = arg_num(args, CNV_OUTWIDTH, w) & ~1u, oh = arg_num(args, CNV_OUTHEIGHT, h) & ~1u;

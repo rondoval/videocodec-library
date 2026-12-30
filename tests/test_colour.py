@@ -8,9 +8,10 @@ from videocodectest.material import COLOUR_BARS
 from videocodectest.pictures import judge_bars, pattern
 from videocodectest.tools import assert_nothing_left, vctest
 
-VCCS = {"BT601": 1, "BT709": 2, "JPEG": 3, "BT709FULL": 4}  # libraries/videocodec.h
+VCCS = {"BT601": 1, "BT709": 2, "JPEG": 3, "BT709FULL": 4, "BT2020": 5, "BT2020FULL": 6}  # libraries/videocodec.h
 # each clip of the bars and the colour space its session must report: the stream's own, or the guess from its rows
-CLIPS = {"bars-709": "BT709", "bars-601": "BT601", "bars-709full": "BT709FULL", "bars-plain-hd": "BT709", "bars-plain-sd": "BT601"}
+CLIPS = {"bars-709": "BT709", "bars-601": "BT601", "bars-709full": "BT709FULL", "bars-plain-hd": "BT709", "bars-plain-sd": "BT601",
+         "bars-2020": "BT2020", "bars-2020full": "BT2020FULL"}
 RAISED = 8  # a limited-range picture read as full range shows its darkest bar at least this much too bright (about 14)
 
 
@@ -22,17 +23,28 @@ def last_picture(device, artifacts, name: str, width: int, height: int) -> np.nd
     return np.frombuffer(data[-width * height * 4:], np.uint8).reshape(height, width, 4)[:, :, [2, 1, 0]]
 
 
-def decoded(device, material, artifacts, name: str, more: str = ""):
-    """Decode @name's clip to BGRA32 (through the ISP); the run and its last picture as RGB."""
+def decoded(device, material, artifacts, name: str, more: str = "", clip: str = ""):
+    """Decode @name's clip (@clip names another file of the same bars) to BGRA32, through the converter behind the
+    decoder; the run and its last picture as RGB."""
     width, height = COLOUR_BARS[name][:2]
-    r = vctest(device, f"DECODE {material.ram(name + '.h264')} OUT RAM:hw/colour.raw FRAMES 3 NOHASH OUTFORMAT BGRA32 {more}", 90)
+    clip = clip or name + ".h264"
+    r = vctest(device, f"DECODE {material.ram(clip)} OUT RAM:hw/colour.raw FRAMES 3 NOHASH OUTFORMAT BGRA32 {more}", 90)
     assert r.passed, r.kv.get("fail")
-    return r, last_picture(device, artifacts, name + more.replace(" ", "-"), width, height)
+    return r, last_picture(device, artifacts, clip + more.replace(" ", "-"), width, height)
+
+
+@pytest.fixture(scope="module")
+def hevc_depths(device) -> set:
+    """The sample depths this machine's H.265 decoders take (rpivid.codec's, another repository's): empty without one."""
+    r = vctest(device, "CODECS", 30)
+    assert r.passed, r.kv.get("fail")
+    return {row.get("bit_depth") for row in r.group("codec") if row["name"] == "H265" and row["kind"] == "decoder"}
 
 
 @pytest.mark.smoke
 @pytest.mark.covers("VCA_OutputFormat")
 @pytest.mark.parametrize("name", sorted(CLIPS))
+@pytest.mark.videocore
 def test_a_stream_keeps_its_colours(device, material, artifacts, name):
     """Bars of each colour space, and of none named, decoded to RGB: the bars' own colours, and the stream says which space."""
     r, picture = decoded(device, material, artifacts, name)
@@ -41,7 +53,23 @@ def test_a_stream_keeps_its_colours(device, material, artifacts, name):
     assert not problems, "\n".join(problems)
 
 
+@pytest.mark.covers("VCA_OutputFormat")
+@pytest.mark.parametrize("bits", ["8", "10"])
+@pytest.mark.parametrize("name", sorted(CLIPS))
+def test_an_h265_stream_keeps_its_colours(device, material, artifacts, hevc_depths, name, bits):
+    """The same bars as H.265, in 8 and in 10 bits, decoded to RGB through whichever converter the machine has behind
+    its H.265 decoder (the VideoCore's ISP, a Pi 5's image processor): the bars' own colours, and the stream says which
+    space. A machine without an H.265 decoder of that depth is not asked."""
+    if bits not in hevc_depths:
+        pytest.skip(f"no decoder for {bits}-bit H.265 on this machine")
+    r, picture = decoded(device, material, artifacts, name, clip=name + ("-10.h265" if bits == "10" else ".h265"))
+    assert r.num("stream.0.colorspace") == VCCS[CLIPS[name]], "the colour space the session reports"
+    problems = judge_bars(picture, pattern(*COLOUR_BARS[name][:2])[1])
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.covers("VCA_ColorSpace")
+@pytest.mark.videocore
 def test_the_client_overrules_the_stream(device, material, artifacts):
     """VCA_ColorSpace on a decoder: the pictures are read as the client says, here limited range as full, so black is raised."""
     r, picture = decoded(device, material, artifacts, "bars-709", "COLORSPACE JPEG")
@@ -53,7 +81,7 @@ def test_the_client_overrules_the_stream(device, material, artifacts):
 
 
 @pytest.mark.covers("VCA_ColorSpace")
-@pytest.mark.parametrize("name", ["bars-709", "bars-601", "bars-709full"])
+@pytest.mark.parametrize("name", ["bars-709", "bars-601", "bars-709full", "bars-2020", "bars-2020full"])
 def test_a_converter_is_told_the_colours(device, material, artifacts, name):
     """A converter session with VCA_ColorSpace: I420 of that space comes out as the bars' own colours."""
     width, height = COLOUR_BARS[name][:2]

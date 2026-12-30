@@ -7,7 +7,7 @@ from videocodectest.tools import assert_nothing_left, vctest
 
 STILL_FORMATS = "I420,RGB16,RGB24,BGR24,BGRA32,RGBA32"
 # the ISP's own, a camera's, the column format and the formats tests/test_formats.py proves
-CONVERTER_READS = "I420,NV12,RGB16,RGB24,BGR24,BGRA32,RGBA32,YUYV,UYVY,NV12_COL128,NV21,I422,YVYU,VYUY,RGBX32,BGRX32"
+CONVERTER_READS = "I420,NV12,RGB16,RGB24,BGR24,BGRA32,RGBA32,YUYV,UYVY,NV12_COL128,NV21,I422,YVYU,VYUY,RGBX32,BGRX32,NV12_10_COL128"
 CONVERTER_WRITES = "I420,YV12,NV12,RGB16,RGB24,BGR24,BGRA32,RGBA32,YUYV,UYVY,NV21,I422,YVYU,VYUY,RGBX32,BGRX32"
 # what the converter adds behind a decoder that writes STILL_FORMATS itself (VCCodecInfo.ChainOutputFormats)
 DECODER_CHAINED = "YV12,NV12,YUYV,UYVY,NV21,I422,YVYU,VYUY,RGBX32,BGRX32"
@@ -17,6 +17,7 @@ VCERR_BADPARAM = -4
 
 @pytest.mark.smoke
 @pytest.mark.covers("VC_QueryCodec")
+@pytest.mark.videocore
 def test_codec_table(device):
     """VCTest CODECS: eleven rows; the streams on sessions, the stills on image calls, every still decoder in six formats, the converter reading a camera's too;
     the stream decoders adding the converter's other formats through a chain, no other row any."""

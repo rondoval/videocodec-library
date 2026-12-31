@@ -181,6 +181,48 @@ def test_chained_output(device, material, record_property):
     assert score >= CHAINED_LEAST_DB, f"{score:.1f} dB: the chained picture is not the stream's"
 
 
+@pytest.mark.covers("VCA_Unconverted", "VCA_UnconvertedCount")
+def test_unconverted_frames_are_the_decoders_own(device, material):
+    """A session opened for YUYV has the converter behind it, but with VCA_Unconverted it hands out the decoder's
+    own frames: every picture is bit exact against the reference, which only the decoder's I420 can be."""
+    r = decode(device, material, "clip42.h264", "UNCONVERTED YUYV", timeout=120)
+    assert r.passed, r.kv.get("fail")
+    assert r.kv.get("decode.converter") == "videocore.codec", f"converter: {r.kv.get('decode.converter')!r}"
+    assert r.num("decode.converted") == 0 and r.num("decode.unconverted") == r.num("decode.frames") == 300
+
+
+@pytest.mark.covers("VCK_Presenter", "VCA_Screen", "VCA_SourceRect", "VCA_DestRect")
+def test_the_decoders_own_frames_are_shown_on_the_displays_plane(device, material):
+    """PRESENT sends each of the decoder's own frames to a presenter over the Workbench screen, and gives it back to the
+    decoder when the presenter returns it: every picture is still bit exact, the presenter takes pictures and returns
+    frames, and the decoder never runs out.  On a machine whose display has no planes (no hvs.codec row: an older
+    VideoCore.card) the presenter does not open, and the run says so."""
+    from videocodectest.tools import vctest
+    rows = vctest(device, "CODECS", 30)
+    assert rows.passed, rows.kv.get("fail")
+    planes = any(row.get("backend") == "hvs.codec" for row in rows.group("codec"))
+    r = decode(device, material, "clip42.h264", "UNCONVERTED YUYV PRESENT", timeout=120)
+    if not planes:
+        assert not r.passed and r.num("present.error") != 0, "a presenter opened on a display without planes"
+        return
+    assert r.passed, r.kv.get("fail")
+    assert r.num("decode.frames") == 300 and r.num("present.error") == 0
+    assert r.num("present.sent") == 300, f"the presenter took {r.num('present.sent')} of 300 pictures"
+    assert r.num("present.returned") >= r.num("present.sent") - 3, "frames the display kept"
+
+
+@pytest.mark.covers("VCA_Unconverted")
+def test_unconverted_and_converted_frames_from_one_session(device, material):
+    """VCA_Unconverted changed every 25 pictures while the rig holds a picture: each picture polled after a change is
+    of the kind asked for, both kinds come, and only the few the converter held at a change are lost."""
+    r = decode(device, material, "clip42.h264", "UNCONVERTED YUYV SWITCH 25 NOHASH", ref=False, timeout=120)
+    assert r.passed, r.kv.get("fail")
+    switches = r.num("decode.switches")
+    assert switches >= 10, f"only {switches} changes"
+    assert r.num("decode.converted") >= 100 and r.num("decode.unconverted") >= 100
+    assert r.num("decode.frames") >= 300 - 4 * switches, f"{r.num('decode.frames')} of 300 pictures"
+
+
 def test_tunnel_start(device, material):
     """Six starts through the ISP: each gives its first picture at once and every frame (a bad start order loses about every second one)."""
     for _ in range(6):

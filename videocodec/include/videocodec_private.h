@@ -91,6 +91,7 @@ struct VCSession
 	struct vc_backend *backend; /* the backend serving it (a chain's decoder), chosen at open */
 	APTR handle;                /* the backend's session, passed to every VCB_* call */
 	struct vc_chain *chain;     /* a converter behind the decoder, or NULL */
+	ULONG kind;                 /* VCK_* it was opened as */
 };
 
 struct VideoCodecBase
@@ -129,9 +130,16 @@ const struct VCCodecInfo *vc_backend_row_writing(const struct vc_backend *backen
 /* videocodec_tags.c */
 ULONG vc_tag_fold(ULONG tag); /* a FourCC's letters in upper case */
 
+/* What an open's tags ask of a chain */
+struct vc_chain_wish
+{
+	BOOL unconverted;        /* VCA_Unconverted: the client takes the decoder's frames as they are */
+	ULONG unconverted_count; /* VCA_UnconvertedCount: the frames it holds so at most; 0 for the backend's count */
+};
+
 /* videocodec_chain.c: a converter behind a decoder; chain_open() with base->lock held, the rest without (the backends serialise themselves) */
 struct vc_chain *chain_open(struct VideoCodecBase *base, struct VCSessionParams *params, const struct vc_backend *decoder,
-                            const struct VCCodecInfo *row, LONG *err); /* NULL with *err 0: none needed */
+                            const struct VCCodecInfo *row, const struct vc_chain_wish *wish, LONG *err); /* NULL with *err 0: none needed */
 /* VCCodecInfo.ChainOutputFormats of a backend's row: what a chain behind its sessions adds; base->lock held */
 ULONG chain_output_formats(struct VideoCodecBase *base, const struct vc_backend *decoder, const struct VCCodecInfo *row);
 void chain_close(struct VideoCodecBase *base, struct VCSession *session); /* the converter and the chain; before the decoder's close */
@@ -141,6 +149,7 @@ struct VCFrame *chain_import_frame(struct VCSession *session, APTR data); /* an 
 void chain_release_frame(struct VCSession *session, struct VCFrame *frame);
 LONG chain_flush(struct VCSession *session);
 LONG chain_set_attrs(struct VCSession *session, struct VCSessionParams *params);
+LONG chain_set_unconverted(struct VCSession *session, BOOL unconverted); /* VCA_Unconverted: the decoder's own frames, or the converter's again */
 
 /* the library's functions (LVOs, base in A6): documented in libraries/videocodec.h */
 struct VCSession *VC_OpenSessionTagList(struct TagItem *tags asm("a0"), struct VideoCodecBase *base asm("a6"));

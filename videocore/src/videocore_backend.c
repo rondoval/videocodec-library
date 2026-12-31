@@ -8,24 +8,9 @@
 #include <memory.h>
 #include <strutil.h>
 
-#include <videocore_private.h>
+#include <backend_info.h>
 
-/**
- * add_counter() - One counter into the caller's list, if it has room, and counted.
- * @info:  the structure being filled, Counters and MaxCounters the caller's
- * @name:  the counter's name
- * @value: its value
- */
-static void add_counter(struct VCInfo *info, const char *name, ULONG value)
-{
-	if (info->NumCounters < info->MaxCounters)
-	{
-		struct VCCounter *c = &info->Counters[info->NumCounters];
-		strlcpy((char *)c->Name, name, sizeof(c->Name));
-		c->Value = value;
-	}
-	info->NumCounters++;
-}
+#include <videocore_private.h>
 
 /**
  * VCB_GetInfo() - What the backend is and how it is doing.
@@ -44,34 +29,24 @@ static void add_counter(struct VCInfo *info, const char *name, ULONG value)
  */
 LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct VideoCoreBase *base asm("a6"))
 {
-	if (info == NULL || !VC_HAS_FIELD(info->Size, struct VCInfo, ABIVersion))
-		return VCERR_BADPARAM;
-
 	struct VCInfo all;
-	memset(&all, 0, sizeof(all));
-	all.Size = umin(info->Size, sizeof(all));
-	if (VC_HAS_FIELD(all.Size, struct VCInfo, MaxCounters) && info->Counters != NULL)
-	{
-		all.Counters = info->Counters;
-		all.MaxCounters = info->MaxCounters;
-	}
-	all.ABIVersion = VCB_ABI_VERSION;
+	if (!backend_info_begin(&all, info, LIBRARY_NAME))
+		return VCERR_BADPARAM;
 	all.Codecs = codec_count(base);
-	strlcpy((char *)all.Backend, LIBRARY_NAME, sizeof(all.Backend));
 	all.Sessions = base->session_count;
 	struct mmal_counters counters;
 	mmal_info(base, &counters);
 	if (counters.version_major != 0 || counters.version_minor != 0)
 		_SNPrintf(all.Interface, sizeof(all.Interface), (CONST_STRPTR) "MMAL %u.%u", counters.version_major,
 		    counters.version_minor);
-	add_counter(&all, "events", counters.events);
-	add_counter(&all, "events_dropped", counters.events_dropped);
-	add_counter(&all, "buffers_back", counters.buffers_back);
-	add_counter(&all, "stray", counters.stray_messages);
+	backend_info_counter(&all, "events", counters.events);
+	backend_info_counter(&all, "events_dropped", counters.events_dropped);
+	backend_info_counter(&all, "buffers_back", counters.buffers_back);
+	backend_info_counter(&all, "stray", counters.stray_messages);
 	if (base->vpu_usable)
 		(void)gencmd_codec_memory(base, &all.MemTotal, &all.MemFree);
 
-	memcpy(info, &all, all.Size);
+	backend_info_end(info, &all);
 	return 0;
 }
 

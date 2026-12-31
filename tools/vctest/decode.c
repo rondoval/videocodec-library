@@ -37,7 +37,11 @@
  * visible rows.  A .jpg goes as one MJPEG picture.  IMPORT n makes n
  * packets of the rig's own memory the session's input (VC_ImportPacket()),
  * IMPORTFRAMES n as many of its output frames (VC_ImportFrame()), their shape
- * from WIDTH and HEIGHT (VCA_Width, VCA_Height).  While its session is open,
+ * from WIDTH and HEIGHT (VCA_Width, VCA_Height).  UNCONVERTED format opens
+ * the session for that format, so that a converter stands behind the
+ * decoder, and takes the decoder's own frames (VCA_Unconverted); SWITCH n
+ * changes between those and the converter's every n pictures; PRESENT shows
+ * the decoder's own on a plane of the display (present.c).  While its session is open,
  * the run prints each backend's state (open.backend.N.*).
  */
 #ifdef __INTELLISENSE__
@@ -66,7 +70,7 @@
 
 const char decode_template[] =
     "FILE/A,REF/K,OUT/K,FRAMES/N,NOHASH/S,ENCODING/K,VERBOSE/S,FRAMED/S,FPS/N,OUTFORMAT/K,FLUSH/N,BACKEND/K,EXTRADATA/S,PAD/N,NOPTS/S,NORATE/S,PACKET/N,"
-    "HASHES/S,CONFIG/K,TAG/K,KEEP/S,RESIGNAL/N,IMPORT/K/N,IMPORTFRAMES/K/N,WIDTH/K/N,HEIGHT/K/N,COLORSPACE/K,AGAIN/K/N";
+    "HASHES/S,CONFIG/K,TAG/K,KEEP/S,RESIGNAL/N,IMPORT/K/N,IMPORTFRAMES/K/N,WIDTH/K/N,HEIGHT/K/N,COLORSPACE/K,AGAIN/K/N,UNCONVERTED/K,SWITCH/K/N,PRESENT/S";
 
 enum
 {
@@ -97,7 +101,10 @@ enum
 	ARG_WIDTH,
 	ARG_HEIGHT,
 	ARG_COLORSPACE,
-	ARG_AGAIN
+	ARG_AGAIN,
+	ARG_UNCONVERTED,
+	ARG_SWITCH,
+	ARG_PRESENT
 };
 
 #define DECODE_PACKETS 4               /* the session's input packets */
@@ -109,6 +116,7 @@ enum
 #define FRAME_ROW_ALIGN 128u /* an imported frame's memory: rows and columns of any layout fit in */
 #define FRAME_HEIGHT_ALIGN 64u
 #define FRAME_PLANES_FACTOR 2u /* bytes per pixel the memory gives: 4:2:0's 1.5 and its padding */
+#define UNCONVERTED_FRAMES 4u  /* UNCONVERTED: the decoder's own frames the rig asks for (VCA_UnconvertedCount) */
 
 struct decode
 {
@@ -164,6 +172,14 @@ struct decode
 	ULONG chunk;         /* an input packet's bytes */
 	APTR blocks[2u * DECODE_IMPORTS]; /* the memory imported, freed after the session */
 	ULONG block_count;
+	/* UNCONVERTED: the session opened for this format, which a converter behind the decoder makes, and its pictures taken
+	   as the decoder wrote them (VCA_Unconverted); SWITCH: the other kind after every so many pictures */
+	ULONG unconverted_format; /* UNCONVERTED <format>: the format the decoder's own pictures are expected in, VCF_Unknown without */
+	ULONG switch_every, switch_next, switches, converted;
+	BOOL unconverted;   /* the kind asked for now */
+	ULONG open_format;  /* the format the session is opened for: unconverted_format, else outfmt */
+	ULONG unconverted_count; /* VCA_UnconvertedCount: UNCONVERTED_FRAMES with UNCONVERTED, else the backend's */
+	struct present *present; /* PRESENT: the decoder's own pictures go onto a plane of the display (present.c); else NULL */
 };
 
 /**
@@ -1061,6 +1077,140 @@ static void decode_free_imports(struct decode *d)
 }
 
 /**
+ * decode_switch() - SWITCH: ask for the other kind of pictures, the converter's or the decoder's own.
+ * @d: the decode, opened with UNCONVERTED
+ *
+ * The caller still holds the picture it just took: it stays its own across
+ * the change, and its release finds where it came from.
+ */
+static void decode_switch(struct decode *d)
+{
+	d->unconverted = !d->unconverted;
+	d->switch_next += d->switch_every;
+	d->switches++;
+	LONG rc = VC_SetAttrsTags(d->s, VCA_Unconverted, (ULONG)d->unconverted, TAG_DONE);
+	if (rc != 0)
+	{
+		kv_num("decode.switch_rc", rc);
+		kv_str("fail", "VCA_Unconverted was refused");
+		d->failed = TRUE;
+	}
+}
+
+/**
+ * frame_take() - Take a picture from the session: check it, or with UNCONVERTED tell which kind it is first.
+ * @d: the decode
+ * @f: the picture
+ *
+ * Every picture polled after a change is of the kind asked for: one of the
+ * other kind fails the run.  The decoder's own are checked as ever
+ * (handle_frame()); the converter's are counted.
+ */
+static void frame_take(struct decode *d, const struct VCFrame *f)
+{
+	BOOL converted = d->unconverted_format != VCF_Unknown && f->Format == d->unconverted_format;
+	if (d->unconverted_format != VCF_Unknown && converted == d->unconverted)
+	{
+		kv_unum("decode.wrong_kind_at", d->frames);
+		kv_str("fail", converted ? "a converted picture while the decoder's own were asked for" : "one of the decoder's own pictures while converted ones were asked for");
+		d->failed = TRUE;
+		return;
+	}
+	if (converted)
+	{
+		d->converted++;
+		d->frames++;
+	}
+	else
+		handle_frame(d, f);
+	if (d->switch_every != 0 && !d->failed && d->frames >= d->switch_next)
+		decode_switch(d);
+}
+
+/**
+ * config_load() - CONFIG: read a file whole as the codec configuration.
+ * @d:    the decode; gets the bytes (config, freed by the caller) and their count (config_len)
+ * @name: the file
+ *
+ * Return: TRUE when the file was read.
+ */
+static BOOL config_load(struct decode *d, const char *name)
+{
+	BPTR cf = Open((CONST_STRPTR)name, MODE_OLDFILE);
+	LONG csize = -1;
+	if (cf != 0)
+	{
+		Seek(cf, 0, OFFSET_END);
+		csize = Seek(cf, 0, OFFSET_BEGINNING);
+	}
+	d->config = csize > 0 ? AllocVec((ULONG)csize, MEMF_ANY) : NULL;
+	BOOL read_ok = d->config != NULL && Read(cf, d->config, csize) == csize;
+	if (cf != 0)
+		Close(cf);
+	if (read_ok)
+		d->config_len = (ULONG)csize;
+	return read_ok;
+}
+
+/**
+ * unconverted_args() - Read UNCONVERTED, SWITCH and PRESENT, and settle the format the session is opened for.
+ * @d:       the decode, its OUTFORMAT read
+ * @args:    the arguments
+ * @has_ref: REF was given
+ *
+ * Return: TRUE, or FALSE with the failure printed.
+ */
+static BOOL unconverted_args(struct decode *d, LONG *args, BOOL has_ref)
+{
+	const char *name = arg_str(args, ARG_UNCONVERTED);
+	d->unconverted_format = name != NULL ? format_of_name(name) : VCF_Unknown;
+	d->unconverted = d->unconverted_format != VCF_Unknown;
+	d->switch_every = arg_num(args, ARG_SWITCH, 0);
+	d->switch_next = d->switch_every;
+	d->open_format = d->unconverted ? d->unconverted_format : d->outfmt;
+	d->unconverted_count = d->unconverted ? UNCONVERTED_FRAMES : 0u;
+	BOOL present = args[ARG_PRESENT] != 0;
+	if ((name != NULL && !d->unconverted) || (d->switch_every != 0 && (!d->unconverted || has_ref)) || (present && !d->unconverted))
+	{
+		kv_str("fail", "UNCONVERTED: a format as OUTFORMAT takes; SWITCH needs UNCONVERTED, and no REF; PRESENT needs UNCONVERTED");
+		return FALSE;
+	}
+	d->present = present_new(d->t, present);
+	return TRUE;
+}
+
+/**
+ * unconverted_summary() - UNCONVERTED: print how many pictures of each kind came, and the changes made.
+ * @d: the decode, done
+ */
+static void unconverted_summary(const struct decode *d)
+{
+	if (d->unconverted_format == VCF_Unknown)
+		return;
+	kv_unum("decode.unconverted", d->frames - d->converted);
+	kv_unum("decode.converted", d->converted);
+	kv_unum("decode.switches", d->switches);
+}
+
+/**
+ * frame_dispose() - A picture was checked: show it, keep it, or give it back to the session.
+ * @d: the decode
+ * @f: the picture
+ *
+ * PRESENT shows the decoder's own pictures, which stay the display's for a
+ * while (present.c); the converter's are not for the display.
+ */
+static void frame_dispose(struct decode *d, struct VCFrame *f)
+{
+	if (f->Format != d->unconverted_format && present_frame(d->present, f, d->si.ColorSpace))
+		return;
+	if (d->keep)
+		keep_frame(d, f);
+	else
+		VC_ReleaseFrame(d->s, f);
+}
+
+/**
  * decode_loop() - Collect, feed, wait, until the end, a failure or FRAMES.
  * @d: the decode
  */
@@ -1069,6 +1219,7 @@ static void decode_loop(struct decode *d)
 	for (;;)
 	{
 		struct VCItem it;
+		present_poll(d->present, d->s);
 		while (!d->failed && !d->eos_seen && d->frames < d->max_frames && VC_Poll(d->s, &it))
 		{
 			switch (it.Type)
@@ -1080,11 +1231,8 @@ static void decode_loop(struct decode *d)
 				if (d->verbose)
 					kv_note("frame back: %ldx%ld, pts %lu, flags %lx", it.u.Frame->Crop.Width, it.u.Frame->Crop.Height, (ULONG)it.u.Frame->Pts,
 					     it.u.Frame->Flags);
-				handle_frame(d, it.u.Frame);
-				if (d->keep)
-					keep_frame(d, it.u.Frame);
-				else
-					VC_ReleaseFrame(d->s, it.u.Frame);
+				frame_take(d, it.u.Frame);
+				frame_dispose(d, it.u.Frame);
 				if (d->flush_at != 0 && !d->flushed && d->frames >= d->flush_at)
 					decode_flush(d);
 				if (d->resignal_at != 0 && !d->resignaled && d->frames >= d->resignal_at)
@@ -1329,6 +1477,8 @@ int do_decode(struct tool *t, LONG *args)
 		               "EXTRADATA needs FRAMED and H.264 or H.265, and no CONFIG");
 		return RETURN_FAIL;
 	}
+	if (!unconverted_args(&d, args, ref != NULL))
+		return RETURN_FAIL;
 	kv_str("decode.file", file);
 	kv_str("decode.codec", codec_name(codec));
 	if (tag_text != NULL)
@@ -1367,24 +1517,11 @@ int do_decode(struct tool *t, LONG *args)
 	}
 	if (config_name != NULL)
 	{
-		/* CONFIG: the file whole as the codec configuration */
-		BPTR cf = Open((CONST_STRPTR)config_name, MODE_OLDFILE);
-		LONG csize = -1;
-		if (cf != 0)
-		{
-			Seek(cf, 0, OFFSET_END);
-			csize = Seek(cf, 0, OFFSET_BEGINNING);
-		}
-		d.config = csize > 0 ? AllocVec((ULONG)csize, MEMF_ANY) : NULL;
-		BOOL read_ok = d.config != NULL && Read(cf, d.config, csize) == csize;
-		if (cf != 0)
-			Close(cf);
-		if (!read_ok)
+		if (!config_load(&d, config_name))
 		{
 			kv_str("fail", "CONFIG: the file did not read");
 			goto out_files;
 		}
-		d.config_len = (ULONG)csize;
 		kv_unum("decode.extradata", d.config_len);
 	}
 	if (ref != NULL && !load_ref(&d, ref))
@@ -1412,7 +1549,8 @@ int do_decode(struct tool *t, LONG *args)
 	ULONG rate = d.framed && !d.norate ? d.fps : 0u;
 	d.s = VC_OpenSessionTags(VCA_Codec, codec, VCA_Kind, VCK_Decoder, VCA_SigTask, (ULONG)t->waiter.task, VCA_SigMask, waiter_sigmask(&t->waiter),
 	                         VCA_Framed, (ULONG)d.framed, VCA_FrameRateNum, rate, VCA_FrameRateDen, 1, VCA_InputCount, DECODE_PACKETS,
-	                         VCA_InputSize, d.chunk, VCA_OutputFormat, d.outfmt, BACKEND_TAG(t), VCA_Extradata, (ULONG)d.config,
+	                         VCA_InputSize, d.chunk, VCA_OutputFormat, d.open_format, VCA_Unconverted, (ULONG)d.unconverted,
+	                         VCA_UnconvertedCount, d.unconverted_count, BACKEND_TAG(t), VCA_Extradata, (ULONG)d.config,
 	                         VCA_ExtradataSize, d.config_len, VCA_CodecTag, codec_tag, VCA_Width, d.width, VCA_Height, d.height,
 	                         COLOR_SPACE_TAG(t), VCA_ErrorPtr, (ULONG)&err, VCA_BackendName, (ULONG)backend_name,
 	                         VCA_ConverterName, (ULONG)converter_name, TAG_DONE);
@@ -1431,6 +1569,8 @@ int do_decode(struct tool *t, LONG *args)
 	decode_loop(&d);
 	decode_again(&d);
 	keep_release(&d);
+	unconverted_summary(&d);
+	d.failed |= !present_close(d.present, d.s);
 	rc = decode_summary(&d, get_time(&t->waiter.clock) - t_start);
 	decode_backends();
 	VC_CloseSession(d.s);

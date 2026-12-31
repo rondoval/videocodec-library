@@ -219,6 +219,7 @@ typedef long long VCTime; /* a timestamp in microseconds */
 #define VCK_Decoder 1   /* packets in, frames out */
 #define VCK_Encoder 2   /* frames in, packets out */
 #define VCK_Converter 3 /* frames in, frames out */
+#define VCK_Presenter 4 /* frames in, onto the display: each is shown from a vertical blank on, until the next one replaces it */
 
 /* Sides (VC_ImportPacket(), VC_ImportFrame()) */
 #define VCS_Input 1
@@ -565,7 +566,7 @@ struct VCSession; /* opaque */
  * encoder reads VCA_OutputWidth and VCA_OutputHeight at the open, the size
  * it encodes, and refuses the rest of these.
  */
-#define VCA_OutputFormat (VCA_Base + 7) /* VCF_* [decoder: I420 at the stream's size, no scaling] */
+#define VCA_OutputFormat (VCA_Base + 7) /* VCF_* [decoder: its own format, which VCStreamInfo.Format names, at the stream's size, no scaling: I420 from the VideoCore's decoders, the columns of the stream's depth from the H.265 one] */
 #define VCA_OutputWidth (VCA_Base + 8)  /* pixels [the source's] */
 #define VCA_OutputHeight (VCA_Base + 9) /* rows [the source's] */
 #define VCA_OutputPitch (VCA_Base + 10) /* bytes per row [width x bytes per pixel, rounded up to the backend's row: the VideoCore's whole groups of 32 pixels] */
@@ -582,6 +583,35 @@ struct VCSession; /* opaque */
  */
 #define VCA_DestRect (VCA_Base + 11)    /* struct VCRect *: where the picture goes in the frame [all of it] */
 #define VCA_KeepAspect (VCA_Base + 13)  /* BOOL: fit the picture as shown (pixel aspect) in the frame, centred [FALSE: stretch] */
+
+/*
+ * A presenter (VCK_Presenter, VCA_Codec VCC_Raw) shows its input frames on a
+ * screen, scaled by the display itself: no pixel is copied.  Its tags are
+ * VCA_Screen and the input pictures' (VCA_InputFormat, VCA_Width, VCA_Height,
+ * VCA_InputPitch, VCA_ColorSpace), then VCA_SourceRect, the part of a frame
+ * to show [all], and VCA_DestRect, the place on the screen in the screen's
+ * pixels [the whole screen]; both also with VC_SetAttrsTags(), from the next
+ * vertical blank on.  Its frames are imports of a decoder's output frames
+ * (VC_ImportFrame() with VCS_Input and the decoder frame's Data), each once,
+ * or its own (VCA_InputCount), for pictures the program draws.  The display
+ * reads the memory itself, past the 68k's data cache: say VCA_InputCached
+ * when the 68k wrote the pictures of the frames imported, as a software
+ * decoder does, and each is written back to memory before it is shown.
+ *
+ * VC_SendFrame() shows a frame from the next vertical blank on: the caller
+ * decides when.  A frame sent while another waits for the blank replaces it.
+ * The frame comes back with VCIT_FrameReturned once the display reads it no
+ * longer: when a later one took its place, or after VC_Flush(), which takes
+ * the picture off the screen.  Until then its memory is the display's: a
+ * decoder's frame is released to the decoder only after that.  The picture is
+ * shown while the screen is the front one, and shown again when it is the
+ * front one again.  The open fails with VCERR_NOBACKEND on a machine without
+ * such a display, and with VCERR_DEVMEM when the screen's layers are all in
+ * use.
+ */
+#define VCA_Screen (VCA_Base + 44) /* struct Screen *: the screen the pictures are shown on; required */
+#define VCA_Layer (VCA_Base + 45)  /* 0 the film, 1 what stands over it, a picture with alpha (subtitles) [0] */
+#define VCA_InputCached (VCA_Base + 48) /* BOOL: the 68k writes the pictures of the frames imported [FALSE: hardware does] */
 
 /*
  * Buffers the library allocates for you.  Each side of a session gets a set
@@ -608,6 +638,24 @@ struct VCSession; /* opaque */
  * decoder that cannot skip (the hardware ones) ignores it, and VC_SetAttrsTags() succeeds.
  */
 #define VCA_Skip (VCA_Base + 41) /* VCSK_* [VCSK_None] */
+/*
+ * VCA_Unconverted: a decoder opened for a format it does not write itself has a converter
+ * behind it.  With this tag it hands out its own frames instead, as it decoded them: for a
+ * program that shows them itself (a presenter, below) and wants the converter's pictures
+ * only at times, from one session.  Also with VC_SetAttrsTags(), at any time: the frames
+ * the program holds stay its own across the change, and VC_ReleaseFrame() takes either
+ * kind.  The change brings no VCEV_StreamInfo: an unconverted frame's Format, Width,
+ * Height, Pitch and Crop say what it holds, and the first VCEV_StreamInfo of a session
+ * opened with the tag is the decoder's own.  UserData of an unconverted frame is the
+ * library's: it is not yours to set.  A decoder that writes the format asked for itself
+ * is opened with a converter behind it all the same when either tag is given at the open,
+ * so that it has such frames; where no converter joins the two, and for an open without
+ * VCA_OutputFormat, both tags are ignored.  Output frames you imported are gone with every
+ * change: import them again.  New in 0.9.
+ */
+#define VCA_Unconverted (VCA_Base + 46)      /* BOOL: hand out the decoder's own frames, not the converter's [FALSE] */
+#define VCA_UnconvertedCount (VCA_Base + 47) /* the frames the program holds unconverted at most: the decoder has that many
+                                              * beyond what the stream needs [backend's]; the open's only */
 
 /* Encoder (VCA_Bitrate and VCA_RequestKeyFrame also with VC_SetAttrsTags() while running) */
 #define VCA_FrameRateNum (VCA_Base + 21)    /* frame rate of the input; a framed decoder assumes it too [unknown] */

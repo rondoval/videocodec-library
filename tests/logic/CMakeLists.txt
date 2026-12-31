@@ -69,3 +69,16 @@ emu68_logic_program(LogicPispSession
     LIBRARIES videocodec_headers
     OPTIONS ${LOGIC_OPTIONS})
 target_compile_definitions(LogicPispSession PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicPispSession")
+
+# hvs.codec's sessions against a model of videoplane.resource.
+emu68_logic_program(LogicHvsSession
+    SOURCES
+        hvssession.c
+        ${PROJECT_SOURCE_DIR}/hvs/src/hvs_session.c
+        ${PROJECT_SOURCE_DIR}/hvs/src/hvs_place.c
+        ${PROJECT_SOURCE_DIR}/hvs/src/hvs_codecs.c
+        ${VIDEOCODEC_SHARED_DIR}/picture_layout.c
+    INCLUDES ${PROJECT_SOURCE_DIR}/hvs/include ${VIDEOCODEC_SHARED_DIR}/include
+    LIBRARIES videocodec_headers
+    OPTIONS ${LOGIC_OPTIONS})
+target_compile_definitions(LogicHvsSession PRIVATE ${LOGIC_DEFINITIONS} LIBRARY_IDSTRING="LogicHvsSession")

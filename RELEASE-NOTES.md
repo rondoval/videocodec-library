@@ -20,8 +20,18 @@
   A 10-bit H.265 decoder now writes `VCF_NV12_10_COL128` instead of `VCF_NV12_COL128`, which
   matters only to programs that ask for the column format by name. The converter reads both.
   The rules for `pisp.codec`'s output frames are in developer-guide.md 2.2.
+- **For programmers:** a new kind of session, the presenter (`VCK_Presenter`, with the tags
+  `VCA_Screen` and `VCA_Layer`), puts a decoder's frames on a plane of the display, which
+  scales and converts them itself: nothing is copied. The new `hvs.codec` serves it where
+  `VideoCore.card` has `videoplane.resource`. developer-guide.md 2.6 shows how. Backends: ABI
+  1.4.
+- **For programmers:** a decoder opened for an RGB format can hand out its own frames instead
+  of the converted ones (`VCA_Unconverted`, also with `VC_SetAttrsTags()` while it runs, and
+  `VCA_UnconvertedCount`). One session then serves a presenter and, at other times, a window.
+  A presenter told that the 68k writes the frames it imports (`VCA_InputCached`, for a software
+  decoder's) writes each back from the data cache before the display reads it.
 - **For developers:** building needs emu68-common 3.0 and a toolchain image with the headers of
-  `mailbox.resource` 1.3 and `interrupt.library` 2. `NOTICE` has the licences of the code from
+  `mailbox.resource` 1.3, `interrupt.library` 2 and `videoplane.resource`. `NOTICE` has the licences of the code from
   other projects, and goes with every copy of the binaries.
 
 

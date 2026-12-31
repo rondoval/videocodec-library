@@ -61,8 +61,9 @@ to the screen. Each part has its own codec driver:
 | `videocore.codec` | the VideoCore: everything but H.265 decoding | Pi 3, Pi 4, CM4 |
 | `rpivid.codec` | the H.265 decoder | Pi 4, CM4, Pi 5 |
 | `pisp.codec` | the Pi 5's image processor: scales and converts H.265 pictures | Pi 5 |
+| `hvs.codec` | the display: shows a decoder's pictures without converting them first, for programs that ask for it | Pi 4, CM4, Pi 5, with a `VideoCore.card` that has `videoplane.resource` |
 
-All three are installed on every machine. A driver whose hardware is missing
+All four are installed on every machine. A driver whose hardware is missing
 offers nothing, which is no error.
 
 ---
@@ -117,7 +118,7 @@ there first, from the driver stack's Install script.
 | File | Installed to |
 |---|---|
 | `videocodec.library` | `LIBS:` |
-| `videocore.codec`, `pisp.codec` and `rpivid.codec` (from [rpivid-codec](https://github.com/rondoval/rpivid-codec)) | `LIBS:videocodec/` |
+| `videocore.codec`, `pisp.codec`, `hvs.codec` and `rpivid.codec` (from [rpivid-codec](https://github.com/rondoval/rpivid-codec)) | `LIBS:videocodec/` |
 | `VCInfo` | `C:` |
 | `VCGrab` and its icon (if ticked) | `SYS:Tools/Commodities/` |
 | `vcjpeg.datatype` (if ticked) | `SYS:Classes/DataTypes/` |

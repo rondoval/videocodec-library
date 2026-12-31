@@ -32,13 +32,32 @@ static void set_rect(struct VCRect *rect, ULONG *have, ULONG value)
 }
 
 /**
+ * presenter_tag() - Store one of a presenter's own tags in the parameters.
+ * @params: the parameters
+ * @tag:    the tag
+ * @value:  its value
+ *
+ * The screen, the layer and who writes the imported frames are read by the
+ * open only.  Any other tag is ignored.
+ */
+static void presenter_tag(struct VCSessionParams *params, Tag tag, ULONG value)
+{
+	if (tag == VCA_Screen)
+		params->Screen = (APTR)value;
+	else if (tag == VCA_Layer)
+		params->Layer = value;
+	else if (tag == VCA_InputCached)
+		params->InputCached = value;
+}
+
+/**
  * session_tag() - Store one session tag in the parameters.
  * @params: the parameters
  * @tag:    the tag
  * @value:  its value
  *
  * Tags a running session can take (the output geometry, the bit rate, a
- * key-frame request, what a decoder may skip) also set their VCSPF_* bit in
+ * key-frame request, what a decoder may skip, the part a presenter shows) also set their VCSPF_* bit in
  * @params->Changed.  Any
  * other tag is ignored, as tag lists allow: VCA_Backend, VCA_ErrorPtr and the
  * names (names_tell()) are the open's own, the codec configuration
@@ -80,6 +99,7 @@ static void session_tag(struct VCSessionParams *params, Tag tag, ULONG value)
 		break;
 	case VCA_SourceRect:
 		set_rect(&params->SourceRect, &params->HaveSourceRect, value);
+		params->Changed |= VCSPF_SourceRect;
 		break;
 
 	/* output pictures: changeable while running */
@@ -165,6 +185,7 @@ static void session_tag(struct VCSessionParams *params, Tag tag, ULONG value)
 		params->Changed |= VCSPF_RequestKeyFrame;
 		break;
 	default:
+		presenter_tag(params, tag, value);
 		break;
 	}
 }
@@ -202,7 +223,7 @@ static LONG session_parse(struct VideoCodecBase *base, struct TagItem *tags, str
 	if (open)
 	{
 		params->Changed = 0;
-		if (params->Codec == 0 || params->Kind < VCK_Decoder || params->Kind > VCK_Converter)
+		if (params->Codec == 0 || params->Kind < VCK_Decoder || params->Kind > VCK_Presenter)
 			err = VCERR_BADPARAM;
 		if (params->SigTask != NULL && params->SigMask == 0)
 			err = VCERR_BADPARAM; /* a task without a mask could never be signalled */
@@ -218,10 +239,11 @@ static LONG session_parse(struct VideoCodecBase *base, struct TagItem *tags, str
  * @session:      the session's record: its backend and chain are set
  * @params:       the client's parameters; with a chain, made the decoder's (chain_open())
  * @backend_name: the backend the client asked for by name, or NULL
+ * @wish:         what the open's tags ask of a chain
  * @err:          where the error goes: 0, VCERR_NOBACKEND, or chain_open()'s
  */
 static void session_choose(struct VideoCodecBase *base, struct VCSession *session, struct VCSessionParams *params,
-                           const char *backend_name, LONG *err)
+                           const char *backend_name, const struct vc_chain_wish *wish, LONG *err)
 {
 	const struct VCCodecInfo *row = NULL;
 	vc_backends_load(base);
@@ -252,7 +274,7 @@ static void session_choose(struct VideoCodecBase *base, struct VCSession *sessio
 			row = own;
 	}
 	/* a converter behind the decoder when the row lacks the format asked */
-	session->chain = chain_open(base, params, session->backend, row, err);
+	session->chain = chain_open(base, params, session->backend, row, wish, err);
 }
 
 /**
@@ -260,6 +282,7 @@ static void session_choose(struct VideoCodecBase *base, struct VCSession *sessio
  * @base:         the library base
  * @params:       the parsed parameters; a SigMask without a SigTask gets the caller's task
  * @backend_name: the backend the program asked for (VCA_Backend), or NULL
+ * @wish:         what the open's tags ask of a chain (VCA_Unconverted, VCA_UnconvertedCount)
  * @err:          where the result goes: 0 or a VCERR_*
  *
  * The backend is the one whose codec row for the codec, its FourCC and the
@@ -268,7 +291,8 @@ static void session_choose(struct VideoCodecBase *base, struct VCSession *sessio
  *
  * Return: the session, or NULL with *@err set.
  */
-static struct VCSession *session_open(struct VideoCodecBase *base, struct VCSessionParams *params, const char *backend_name, LONG *err)
+static struct VCSession *session_open(struct VideoCodecBase *base, struct VCSessionParams *params, const char *backend_name,
+                                      const struct vc_chain_wish *wish, LONG *err)
 {
 	struct ExecBase *SysBase = base->SysBase;
 
@@ -282,7 +306,7 @@ static struct VCSession *session_open(struct VideoCodecBase *base, struct VCSess
 		return NULL;
 	}
 	ObtainSemaphore(&base->lock);
-	session_choose(base, session, params, backend_name, err);
+	session_choose(base, session, params, backend_name, wish, err);
 	ReleaseSemaphore(&base->lock);
 	if (*err == 0)
 	{
@@ -300,6 +324,7 @@ static struct VCSession *session_open(struct VideoCodecBase *base, struct VCSess
 		return NULL;
 	}
 	session->magic = VC_SESSION_MAGIC;
+	session->kind = params->Kind;
 	return session;
 }
 
@@ -372,7 +397,12 @@ struct VCSession *VC_OpenSessionTagList(struct TagItem *tags asm("a0"), struct V
 	params.Size = sizeof(params);
 
 	LONG err = session_parse(base, tags, &params, TRUE);
-	struct VCSession *session = err == 0 ? session_open(base, &params, (const char *)GetTagData(VCA_Backend, 0, tags), &err) : NULL;
+	struct vc_chain_wish wish = {
+	    .unconverted = GetTagData(VCA_Unconverted, FALSE, tags) != 0,
+	    .unconverted_count = GetTagData(VCA_UnconvertedCount, 0, tags),
+	};
+	struct VCSession *session =
+	    err == 0 ? session_open(base, &params, (const char *)GetTagData(VCA_Backend, 0, tags), &wish, &err) : NULL;
 	LONG *errp = (LONG *)GetTagData(VCA_ErrorPtr, 0, tags);
 	if (errp != NULL)
 		*errp = err;
@@ -566,21 +596,66 @@ static LONG skip_set(struct VCSession *session, ULONG skip)
 }
 
 /**
+ * attrs_pass() - Pass a parsed change on to a session's backend: in a chain to the converter.
+ * @session: the session
+ * @params:  the change
+ *
+ * Return: 0 for a change that asks a backend for nothing, else its answer.
+ */
+static LONG attrs_pass(struct VCSession *session, struct VCSessionParams *params)
+{
+	struct Library *VCBackendBase = session->backend->library;
+	if (nothing_to_change(params))
+		return 0;
+	return session->chain != NULL ? chain_set_attrs(session, params) : VCB_SetAttrs(session->handle, params);
+}
+
+/**
+ * attrs_apply() - Apply a parsed change to a session, and a VCA_Unconverted tag with it, in the order that opens a
+ * chain's converter once.
+ * @session:     the session
+ * @params:      the change for the backend: in a chain, for the converter
+ * @unconverted: the VCA_Unconverted tag of a session with a chain, NULL for none
+ *
+ * Return: 0, or the first error.
+ */
+static LONG attrs_apply(struct VCSession *session, struct VCSessionParams *params, const struct TagItem *unconverted)
+{
+	LONG err;
+	if (unconverted == NULL)
+		return attrs_pass(session, params);
+	if (unconverted->ti_Data != 0)
+	{
+		/* the decoder's own pictures: the converter goes first, so the change is only kept for its next open */
+		err = chain_set_unconverted(session, TRUE);
+		return err != 0 ? err : attrs_pass(session, params);
+	}
+	/* the converter's pictures again: the change first, so the converter opens with it */
+	err = attrs_pass(session, params);
+	return err != 0 ? err : chain_set_unconverted(session, FALSE);
+}
+
+/**
  * VC_SetAttrsTagList() - Change a running session (LVO).
  * @session: the session
- * @tags:    the output geometry, VCA_Bitrate, VCA_RequestKeyFrame or VCA_Skip; others are ignored
+ * @tags:    the output geometry, a presenter's VCA_SourceRect, VCA_Bitrate, VCA_RequestKeyFrame, VCA_Skip or VCA_Unconverted;
+ *           others are ignored
  * @base:    the library base (A6)
  *
  * Only tags marked in Changed reach the backend; a list with none is a no-op.
  * VCA_Skip goes to the decoder by itself (skip_set()), the rest after it:
  * in a chain to the converter, the decoder getting only the signal.
  *
+ * VCA_Unconverted is the chain's own (chain_set_unconverted()); a session
+ * without one hands out what its decoder writes anyway.  It is applied
+ * together with the rest of the list (attrs_apply()).
+ *
  * Return: 0, or a VCERR_*.
  */
 LONG VC_SetAttrsTagList(struct VCSession *session asm("a0"), struct TagItem *tags asm("a1"), struct VideoCodecBase *base asm("a6"))
 {
-	struct Library *VCBackendBase = session_backend(session);
-	if (VCBackendBase == NULL)
+	struct Library *UtilityBase = base->UtilityBase;
+	if (session_backend(session) == NULL)
 		return VCERR_BADPARAM;
 
 	struct VCSessionParams params;
@@ -588,13 +663,14 @@ LONG VC_SetAttrsTagList(struct VCSession *session asm("a0"), struct TagItem *tag
 	params.Size = sizeof(params);
 
 	LONG err = session_parse(base, tags, &params, FALSE);
+	if (session->kind != VCK_Presenter)
+		params.Changed &= ~VCSPF_SourceRect; /* only a presenter shows another part while it runs: the others read it at the open */
 	/* Skip is the decoder's: a chain would send it to the converter, and its UNSUPPORTED is dropped */
 	if (err == 0 && (params.Changed & VCSPF_Skip) != 0)
 	{
 		err = skip_set(session, params.Skip);
 		params.Changed &= ~VCSPF_Skip; /* done; the rest go to the backend below */
 	}
-	if (err != 0 || nothing_to_change(&params))
-		return err;
-	return session->chain != NULL ? chain_set_attrs(session, &params) : VCB_SetAttrs(session->handle, &params);
+	const struct TagItem *unconverted = session->chain != NULL ? FindTagItem(VCA_Unconverted, tags) : NULL;
+	return err != 0 ? err : attrs_apply(session, &params, unconverted);
 }

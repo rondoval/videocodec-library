@@ -12,6 +12,7 @@ C99 declarations at first use.
 | `videocodec.library` | `videocodec/` | `LIBS:` | the public codec API; knows no hardware |
 | `videocore.codec` | `videocore/` | `LIBS:videocodec/` | the MMAL backend |
 | `pisp.codec` | `pisp/` | `LIBS:videocodec/` | the converter backend for the Pi 5's PiSP Back End; no firmware in between |
+| `hvs.codec` | `hvs/` | `LIBS:videocodec/` | the presenter backend: frames on the display's planes through `VideoCore.card`'s `videoplane.resource`; lists no codec without it |
 | `vcjpeg.datatype` | `datatype/` | `SYS:Classes/DataTypes/`, descriptor `SYS:Storage/DataTypes/VCJPEG` | `picture.datatype` subclass; its descriptor is added from `S:User-Startup`, after the system's |
 
 `vchiq.device`, the transport under `videocore.codec`, is the Emu68 driver
@@ -184,6 +185,16 @@ What a change must not break, per binary. The reasons are in
   `plan_*` a session's geometry, `job_*` the builder; `PISP_*` are the block's
   registers and bits.
 
+### hvs.codec (section 10)
+
+- Every `VCB_*` call runs under the base's `lock`; nothing waits for a vertical
+  blank while holding it.
+- A frame sent is the display's until `VP_ReapFrame()` returns it: its memory is
+  not freed, and it is not handed to the client, before that.
+- An imported frame lies below the display's address limit
+  (`VPInfo.AddressLimit`); one the 68k wrote is written back from the data cache
+  before every send (`VCA_InputCached`, and always for the backend's own).
+
 ### vcjpeg.datatype (section 6)
 
 - OM_NEW runs in the caller's task, any number at once. `codec_lock` guards
@@ -220,9 +231,10 @@ public headers reach the others only through a copy in the build tree
 | `videocore/src/videocore_{backend,codecs,image,gencmd}.c` | the `VCB_*` entry points, the codec table, `VCB_Image()`, the codec heap through gencmd |
 | `videocore/include/` | `*_proto.h` the wire formats; `mmal_internal.h` and `session_internal.h` are their layer's own |
 | `pisp/src/pisp_*.c` | `hw` the block found, started and stopped, `engine` its jobs, `session` frames and events, `plan` a session's geometry, `codecs` the row, `backend` the `VCB_*` entry points |
+| `hvs/src/hvs_*.c` | the presenter backend: `session` its frames and the plane, `place` the config and where the picture goes, `codecs` the row, `backend` the `VCB_*` entry points |
 | `pisp/src/job_*.c` | the job builder: `build` the registers, `tiles` the tiling, `records` a tile as the block reads it, `tables` filters and matrices |
 | `pisp/include/` | `pisp_regs.h` the registers; `pisp_job.h` the builder's interface, `job_internal.h` its own; `pisp_private.h` the driver's |
 | `datatype/` | `vcjpeg_class.c`, `vcjpeg_recog.c` (linked on its own, entry first); `descriptor.py` writes and checks the descriptor in the build |
-| `shared/` | `image_info.c` (a still picture's header), `picture_layout.c` (a frame's planes), `picture_place.c` (a picture's place in an output frame), `include/` their headers and `jpeg.h` (the JPEG markers) |
+| `shared/` | `image_info.c` (a still picture's header), `picture_layout.c` (a frame's planes), `picture_place.c` (a picture's place in an output frame), `backend_info.c` (the common part of a backend's `VCB_GetInfo()`), `include/` their headers, `jpeg.h` (the JPEG markers) and `backend_lib.h` (the library skeleton of every backend: code, included once by each `<name>_lib.c`) |
 | `tools/` | `VCInfo.c` (the video check), the examples, `VPUPlay.c`; `vcgrab/` the recorder, its muxer the `mkv` submodule (mkv-writer, tested there); `vctest/` one file per command; `common/` the rigs' shared code, never the examples' |
 | `tests/` | `run.sh` the entry point, `conftest.py`, `videocodectest/` the video fixtures and helpers (installed to `share/videocodec-testing/`), `test_*.py` one module per area, `unit/` host-only, `baselines.json`; `.cache/`, `.venv/`, `.machine/` and `runs/` are not checked in |

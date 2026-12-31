@@ -23,10 +23,12 @@ flowchart TD
     codec["videocore.codec"]
     rpivid["rpivid.codec"]
     pisp["pisp.codec"]
+    hvs["hvs.codec"]
     dev["vchiq.device"]
     vpu["VideoCore firmware"]
     hevc["HEVC block"]
     be["PiSP Back End (Pi 5)"]
+    card["VideoCore.card: videoplane.resource"]
 
     prog -->|"VC_* calls"| lib
     pic -->|"datatypes"| dt
@@ -38,18 +40,22 @@ flowchart TD
     dev -->|"shared memory, doorbell, interrupt"| vpu
     rpivid -->|"registers, interrupt"| hevc
     pisp -->|"registers, interrupt"| be
+    lib -->|"VCB_* calls"| hvs
+    hvs -->|"VP_* calls"| card
 ```
 
 | Binary | Installed in | What it is |
 |---|---|---|
-| `videocodec.library` | `LIBS:` | The library programs open. It offers sessions (decoder, encoder, converter) and three blocking image calls, and knows no hardware. |
+| `videocodec.library` | `LIBS:` | The library programs open. It offers sessions (decoder, encoder, converter, presenter) and three blocking image calls, and knows no hardware. |
 | `videocore.codec` | `LIBS:videocodec/` | The backend for the VideoCore firmware's codecs, on a Pi 4 or CM4 (section 5). |
 | `pisp.codec` | `LIBS:videocodec/` | The backend for the Raspberry Pi 5's image processor. It converts the H.265 decoder's pictures to RGB (section 9). |
+| `hvs.codec` | `LIBS:videocodec/` | The backend for the display's planes. It shows the decoders' pictures as they are, scaled and converted by the display (section 10). |
 | `vcjpeg.datatype` | `SYS:Classes/DataTypes/` | A `picture.datatype` subclass that decodes large JPEGs on the VideoCore (section 6). |
 
-Two components of the diagram are in other repositories. `vchiq.device`, the
+Three components of the diagram are in other repositories. `vchiq.device`, the
 transport to the VideoCore, belongs to the Emu68 driver stack.
 `rpivid.codec` (`rpivid-codec`) is the backend for H.265.
+`videoplane.resource` is part of the RTG driver, `VideoCore.card`.
 
 Each layer uses only the public header of the layer below, and the build
 enforces this: the frontend's target has no vchiq or MMAL include directory, and
@@ -75,8 +81,10 @@ Two properties of the machine shape the whole design:
 
 * **Hardware video needs an RTG screen.** None of this hardware can access the
   Amiga's Chip RAM.
-* **There is no video overlay.** The RTG driver has no layer for YUV pictures, so
-  every picture must be converted to RGB and end up in an RTG bitmap (5.4).
+* **A video overlay needs a `VideoCore.card` with `videoplane.resource`.** With it
+  the display shows a decoder's YUV pictures on a plane over the screen
+  (section 10). Without it the RTG driver has no layer for YUV pictures: every
+  picture must be converted to RGB and end up in an RTG bitmap (5.4).
 
 ---
 
@@ -161,6 +169,17 @@ flowchart LR
   `VCEV_EndOfStream` comes after the last picture.
 * When the stream changes its shape, a new converter is opened. The old one stays
   open until the client has returned all its frames.
+* A client that shows the decoder's frames itself (a presenter, section 10) asks
+  for them unconverted with `VCA_Unconverted`. The converter is closed, and
+  `VC_Poll()` hands out the decoder's own frames. The client can change back at
+  any time, so one session serves both a window (converted pictures) and the
+  display's plane (the decoder's own). Frames that the client holds stay valid
+  across the change; `VC_ReleaseFrame()` returns each to the session it came
+  from. The change sends no `VCEV_StreamInfo`. A decoder that writes the
+  client's format by itself, as the VideoCore's does through its own scaler, has
+  no such frames. So an open that asks for them (`VCA_Unconverted` or
+  `VCA_UnconvertedCount`) gets the decoder with its native output and a
+  converter behind it there too.
 * `VC_QueryCodec()` uses the same choice to report the formats that a chain adds
   to a decoder (`ChainOutputFormats`). A client can therefore choose its format
   before the open, and the open agrees.
@@ -619,7 +638,69 @@ are freed when it returns them, and new ones are made or imported before the nex
 
 ---
 
-## 10. Licensing
+## 10. hvs.codec
+
+The converters turn every picture into RGB in a bitmap, which the display then
+reads. The display of a Pi can do that work itself: its hardware video scaler
+(HVS) composes the picture from planes, and a plane may be a YUV picture of any
+size, which the HVS scales and converts while it draws. `VideoCore.card`
+programs the HVS and lends two planes over the screen through
+`videoplane.resource` (`resources/videoplane.h`, in the card's repository).
+`hvs.codec` makes them a kind of session, the presenter (`VCK_Presenter`).
+
+Nothing is copied and nothing is converted before the display. A 10-bit 4K
+picture, which costs the 68k 25 ms on the way through the VideoCore's
+converter, costs nothing here.
+
+| | |
+|---|---|
+| Row | one: `VCC_Raw`, `VCK_Presenter`, for sessions. No row without the resource |
+| Reads | what the resource lists: both column formats of the H.265 decoder, I420, NV12, and BGRA with alpha |
+| Largest picture | the resource's (4096x4096) |
+| Planes | two, so two sessions: `VCA_Layer` 0 for the film, 1 for what stands over it |
+
+**A session is one plane.** The open takes the plane for the screen named by
+`VCA_Screen` and describes the pictures to it. The resource knows the screen by
+the memory of its bitmap, which Picasso96 tells; a screen that is not
+Picasso96's is refused, as is one the card scales.
+
+**Frames.** An input frame is an import of a decoder's output frame, or one of
+the backend's own (`VCA_InputCount`) for pictures the program draws, such as
+subtitles. The display reads only some memory: on a Pi 4 the first GiB of the
+Pi's RAM. The Pi's decoders have their frames there, so their imports are
+taken; an import elsewhere is refused. The backend's own frames come from a
+pool over that memory, and the data cache is written back before one is shown,
+which needs Emu68's cache opcodes: on an Emu68 without them a session with
+frames of its own is refused, and imports still work.
+
+**Timing is the client's.** `VCB_SendFrame()` queues the frame on the plane,
+which shows it from the next vertical blank on, as a whole. One frame waits at
+most: a second one sent before the blank replaces it. A frame comes back with
+`VCIT_FrameReturned` when the display has stopped reading it, one refresh after
+its successor was shown. Until then a decoder's frame must not go back to the
+decoder. `VCB_Flush()` takes the picture off the display.
+
+**No task.** The resource signals the client's task when a frame has moved, and
+`VCB_Poll()` asks it which frames are back. The backend's calls wait for the
+vertical blank at times, with the library's lock held, so the two sessions
+wait for each other for a refresh at most.
+
+**The place** (`VCA_SourceRect`, `VCA_DestRect`) changes with `VCB_SetAttrs()`
+while a picture is shown, at a vertical blank. The plane is over the screen:
+what the screen draws in the rectangle is not seen. The picture is on the
+display while the screen is the one shown.
+
+| File | Role |
+|---|---|
+| `hvs_lib.c` | The library: finds the resource. |
+| `hvs_backend.c` | The entry points of the backend ABI. |
+| `hvs_codecs.c` | The codec table. |
+| `hvs_place.c` | The pictures and their place, as the resource takes them. |
+| `hvs_session.c` | The sessions and their frames. |
+
+---
+
+## 11. Licensing
 
 The repository is under the BSD 3-Clause License.
 

@@ -21,6 +21,7 @@ add_executable(pisp_codec
     src/job_tiles.c
     src/job_records.c
     ${VIDEOCODEC_SHARED_DIR}/picture_layout.c
+    ${VIDEOCODEC_SHARED_DIR}/backend_info.c
     ${VIDEOCODEC_SHARED_DIR}/picture_place.c
 )
 target_compile_definitions(pisp_codec PRIVATE

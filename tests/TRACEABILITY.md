@@ -2,7 +2,7 @@
 
 Written by the suite's host tier (`run.sh host` rewrites it): every item the suite must cover, with the tests that cover it.
 
-**Uncovered: 0** of 69 items; known gaps: 1.
+**Uncovered: 0** of 74 items; known gaps: 1.
 
 ## videocodec.library
 
@@ -44,13 +44,16 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 | VCA_Height | `test_encoder.py::test_h264_encode` |
 | VCA_InputFormat | `test_encoder.py::test_h264_encode` |
 | VCA_InputPitch | `test_images.py::test_convert_rgb16_720p` |
-| VCA_SourceRect | `test_images.py::test_convert_part_of_the_picture` |
+| VCA_SourceRect | `test_decoder.py::test_the_decoders_own_frames_are_shown_on_the_displays_plane`, `test_images.py::test_convert_part_of_the_picture` |
 | VCA_OutputFormat | `test_colour.py::test_a_stream_keeps_its_colours`, `test_colour.py::test_an_h265_stream_keeps_its_colours`, `test_decoder.py::test_chained_output` |
 | VCA_OutputWidth | `test_encoder.py::test_scaled_through_the_isp` |
 | VCA_OutputHeight | `test_encoder.py::test_scaled_through_the_isp` |
 | VCA_OutputPitch | `test_images.py::test_jpeg_decode` |
-| VCA_DestRect | `test_datatype.py::test_pixels`, `test_images.py::test_jpeg_decode_to_a_place` |
+| VCA_DestRect | `test_datatype.py::test_pixels`, `test_decoder.py::test_the_decoders_own_frames_are_shown_on_the_displays_plane`, `test_images.py::test_jpeg_decode_to_a_place` |
 | VCA_KeepAspect | `test_players.py::test_pixel_aspect_on_screen` |
+| VCA_Screen | `logic/test_hvssession.py::test_an_open_takes_a_plane_and_describes_the_pictures`, `test_decoder.py::test_the_decoders_own_frames_are_shown_on_the_displays_plane` |
+| VCA_Layer | `logic/test_hvssession.py::test_two_sessions_are_two_planes_and_a_third_is_refused` |
+| VCA_InputCached | `logic/test_hvssession.py::test_imported_frames_the_68k_wrote_are_shown_like_any_other` |
 | VCA_InputCount | `test_decoder.py::test_bit_exact` |
 | VCA_InputSize | `test_decoder.py::test_bit_exact` |
 | VCA_OutputCount | `test_encoder.py::test_h264_encode` |
@@ -59,6 +62,8 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 | VCA_Extradata | `test_decoder.py::test_extradata` |
 | VCA_ExtradataSize | `test_decoder.py::test_extradata` |
 | VCA_Skip | **known gap:** the VideoCore's decoders ignore it; Kinora's suite covers it through ffmpegvideo.codec (tests/hw/test_video.py), and a VCTest option for it is to come |
+| VCA_Unconverted | `test_decoder.py::test_unconverted_and_converted_frames_from_one_session`, `test_decoder.py::test_unconverted_frames_are_the_decoders_own` |
+| VCA_UnconvertedCount | `test_decoder.py::test_unconverted_frames_are_the_decoders_own` |
 | VCA_FrameRateNum | `test_decoder.py::test_bit_exact` |
 | VCA_FrameRateDen | `test_decoder.py::test_bit_exact` |
 | VCA_Bitrate | `test_encoder.py::test_h264_encode` |

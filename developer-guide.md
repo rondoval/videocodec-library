@@ -370,6 +370,68 @@ the backend has (more than were written: the room was short). videocore.codec
 reports `MMAL x.y` while its service is open, and counts `events`,
 `events_dropped`, `buffers_back` and `stray` (the last two should stay 0).
 
+### 2.6 Pictures straight onto the display
+
+A converter writes RGB into a bitmap. A presenter (`VCK_Presenter`, served by
+`hvs.codec`) puts the decoder's own frames on a plane of the display, which
+scales and converts them while it draws: the fastest path, and the only one
+that shows a 10-bit 4K film at its full rate on a Pi 4. It needs a
+`VideoCore.card` with `videoplane.resource`; ask `VC_QueryCodec()` for a row of
+the kind, and take the converter's path without one.
+
+```c
+/* the decoder alone, writing its own format: no VCA_OutputFormat */
+dec = VC_OpenSessionTags(VCA_Codec, VCC_H265, VCA_Kind, VCK_Decoder,
+                         VCA_OutputCount, 6, ..., TAG_DONE);
+/* at the first frame: the presenter for frames like it */
+pres = VC_OpenSessionTags(VCA_Codec, VCC_Raw, VCA_Kind, VCK_Presenter,
+                          VCA_Screen, screen, VCA_InputFormat, frame->Format,
+                          VCA_Width, frame->Width, VCA_Height, frame->Height,
+                          VCA_InputPitch, frame->Pitch[0],
+                          VCA_ColorSpace, info.ColorSpace,
+                          VCA_SourceRect, &frame->Crop, VCA_DestRect, &place,
+                          VCA_SigMask, mask, TAG_DONE);
+```
+
+* **A program that also shows converted pictures** (in a window, say) opens the
+  decoder for its RGB format as ever, with `VCA_UnconvertedCount, 5`, and
+  changes between the two with `VC_SetAttrsTags(dec, VCA_Unconverted, TRUE or
+  FALSE, TAG_DONE)`. While it is TRUE the session hands out the decoder's own
+  frames. The change brings no `VCEV_StreamInfo`; the frames say what they hold.
+  A frame held across the change is released as ever. `UserData` of an
+  unconverted frame is the library's, not yours: find your record by `Data`.
+  A decoder that writes the RGB format itself gets a converter behind it for
+  this, when one reads its own frames; where none does the tags are ignored,
+  so check `frame->Format`.
+* **Each decoder frame is imported once,** when it first comes:
+  `shown = VC_ImportFrame(pres, VCS_Input, frame->Data)`, kept in a table of
+  your own beside the frame's `Data` (a decoder opened without
+  `VCA_OutputFormat` leaves `UserData` to you, and it can go there). A frame
+  the display cannot read is refused (NULL): fall back to the converter. Say
+  `VCA_InputCached, TRUE` at the presenter's open when the decoder is a
+  software one: the 68k wrote its pictures, and the display reads past its
+  data cache.
+* **You decide when a picture is shown:** `VC_SendFrame(pres, shown)` at its
+  time. It is on the display from the next vertical blank on. A picture that is
+  late is not sent; release it to the decoder.
+* **A shown frame is the display's** until the presenter returns it
+  (`VCIT_FrameReturned`), one refresh after the next picture took its place.
+  Only then `VC_ReleaseFrame(dec, frame)`. The decoder therefore needs frames
+  to spare: three more than it decodes with at least (`VCA_OutputCount`, or
+  `VCA_UnconvertedCount` behind a converter), five to keep it decoding ahead.
+* **A moved or resized window:** `VC_SetAttrsTags(pres, VCA_DestRect, &place,
+  TAG_DONE)`. The rectangle is in the screen's pixels and may reach past its
+  edges. The plane covers what the screen draws there.
+* **Subtitles** are a second presenter with `VCA_Layer, 1`,
+  `VCA_InputFormat, VCF_BGRA32` and `VCA_InputCount, 2`: draw into a frame of
+  the session's own (alpha 0 where the film shows through) and send it when the
+  text changes.
+* **A seek** flushes the decoder, not the presenter: the last picture stays
+  until the next one. Its frame comes back like any other, so keep it out of
+  the decoder until then. `VC_Flush(pres)` takes the picture off the screen.
+* **A new stream shape** (`VCEV_StreamInfo` again): close the presenter once
+  its frames are back, and open one for the new shape.
+
 ---
 
 ## 3. Writing a backend
@@ -380,7 +442,7 @@ A backend is an Exec library named `<name>.codec`, installed in
 header's opening comment states the contract, and architecture.md 4.2 how
 backends are found and chosen. `videocore/` is the reference implementation,
 `pisp/` (architecture.md 9) a smaller one that drives a block's registers
-itself;
+itself, `hvs/` (architecture.md 10) the smallest with sessions;
 `tests/swconv/swconv.c`, a software converter the suite installs for one test,
 is the smallest whole backend: one row, image calls only.
 
@@ -518,7 +580,7 @@ command's source say what the arguments do.
 | `STATUS` | vchiq.device's counters (`NSCMD_VQ_GETINFO`, on a request that opens no service) and the time (`timer.now`, microseconds), both left out on a machine without the VideoCore's link (`vpu=no`, a Pi 5), and every backend's state and counters | `vpu`, `vchiq.*`, `timer.now`, `backend.N.*` |
 | `CODECS` | the codec table; `OF fourcc ...` the library's codec of each FourCC (`VC_CodecOfTag()`) | `codec.N.*`, `of.N.*` |
 | `MARK text` | a line in the debug log, the capture's self-test | |
-| `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5` (`OUTFORMAT NV12_COL128` or `NV12_10_COL128`: an H.265 decoder's column frames, the visible samples hashed column by column, a 10-bit one as two bytes, against the reference `rpivid-codec`'s `colmd5.py` makes); `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times | `decode.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
+| `DECODE` | a decoder session over an Annex-B file, each frame's MD5 compared with ffmpeg's `framemd5` (`OUTFORMAT NV12_COL128` or `NV12_10_COL128`: an H.265 decoder's column frames, the visible samples hashed column by column, a 10-bit one as two bytes, against the reference `rpivid-codec`'s `colmd5.py` makes); `IMPORT n` and `IMPORTFRAMES n` (with `WIDTH`, `HEIGHT`) give it the rig's own memory as packets and frames; `AGAIN n` flushes after the end of stream and sends the stream again, n times; `UNCONVERTED format` opens the session for that format, which puts a converter behind the decoder, and takes the decoder's own frames (`VCA_Unconverted`), `SWITCH n` changing the kind every n pictures; with it `PRESENT` shows the decoder's frames on a plane of the display over the Workbench screen, by a presenter session (2.6) | `decode.*`, `present.*`, `stream.N.*`, `ref.*`, `mismatch.N.*`, `flush.*`, `run.N.*` (each run of `AGAIN`), `keep.*`, `resignal.*`, `open.backend.N.*` (each backend while the session is open) |
 | `IMAGE` | a still picture through `VC_DecodeImage()`; `TIMEOUT ms` its `VCA_Timeout` | `header.*`, `image.*` |
 | `TOJPEG`, `CONVERT` | the other image calls; `SOURCE x,y,w,h` the part `CONVERT` reads (`VCA_SourceRect`) | `encode_image.*`, `convert.*` |
 | `ENCODE` | an H.264 encoder session over a raw file, I420 or any `FORMAT`, `OUTWIDTH` and `OUTHEIGHT` through the ISP; `PROFILE`, `LEVEL`, `RATE` (`VBR`, `CBR`) and `COLORSPACE` the session's; `PACE`, `PACKET`, `GAPS`, `ENDEMPTY`, `HOLD` for the tests | `encode.*`, `packet.N.*` |

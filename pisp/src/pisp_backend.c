@@ -12,6 +12,8 @@
 #include <memory.h>
 #include <strutil.h>
 
+#include <backend_info.h>
+
 #ifdef __INTELLISENSE__
 #include <clib/exec_protos.h>
 #else
@@ -19,23 +21,6 @@
 #endif
 
 #include <pisp_private.h>
-
-/**
- * add_counter() - Add a counter to a VCInfo.
- * @info:  the VCInfo; NumCounters is increased even if there is no room for the counter
- * @name:  the counter's name
- * @value: its value
- */
-static void add_counter(struct VCInfo *info, const char *name, ULONG value)
-{
-	if (info->NumCounters < info->MaxCounters)
-	{
-		struct VCCounter *counter = &info->Counters[info->NumCounters];
-		strlcpy((char *)counter->Name, name, sizeof(counter->Name));
-		counter->Value = value;
-	}
-	info->NumCounters++;
-}
 
 /**
  * VCB_GetInfo() - Return information about the backend.
@@ -57,31 +42,22 @@ static void add_counter(struct VCInfo *info, const char *name, ULONG value)
 LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct PispBase *base asm("a6"))
 {
 	struct ExecBase *SysBase = base->SysBase;
-	if (info == NULL || !VC_HAS_FIELD(info->Size, struct VCInfo, ABIVersion))
-		return VCERR_BADPARAM;
 	struct VCInfo all;
-	memset(&all, 0, sizeof(all));
-	all.Size = umin(info->Size, sizeof(all));
-	if (VC_HAS_FIELD(all.Size, struct VCInfo, MaxCounters) && info->Counters != NULL)
-	{
-		all.Counters = info->Counters;
-		all.MaxCounters = info->MaxCounters;
-	}
-	all.ABIVersion = VCB_ABI_VERSION;
-	strlcpy((char *)all.Backend, LIBRARY_NAME, sizeof(all.Backend));
+	if (!backend_info_begin(&all, info, LIBRARY_NAME))
+		return VCERR_BADPARAM;
 	ObtainSemaphore(&base->lock);
 	all.Codecs = codec_count(base);
 	all.Sessions = base->session_count;
 	if (base->version != 0)
 		_SNPrintf(all.Interface, sizeof(all.Interface), (CONST_STRPTR) "PiSP BE %08lx", base->version);
-	add_counter(&all, "jobs", base->jobs);
-	add_counter(&all, "jobs_failed", base->jobs_failed);
-	add_counter(&all, "jobs_late", base->jobs_late);
-	add_counter(&all, "interrupts", base->interrupts);
-	add_counter(&all, "last_us", base->last_us);
-	add_counter(&all, "longest_us", base->longest_us);
+	backend_info_counter(&all, "jobs", base->jobs);
+	backend_info_counter(&all, "jobs_failed", base->jobs_failed);
+	backend_info_counter(&all, "jobs_late", base->jobs_late);
+	backend_info_counter(&all, "interrupts", base->interrupts);
+	backend_info_counter(&all, "last_us", base->last_us);
+	backend_info_counter(&all, "longest_us", base->longest_us);
 	ReleaseSemaphore(&base->lock);
-	memcpy(info, &all, all.Size);
+	backend_info_end(info, &all);
 	return 0;
 }
 

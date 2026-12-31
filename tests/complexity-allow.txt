@@ -22,9 +22,9 @@ tools/VPUPlay.c:play 58 0.6: as the code was when the gate came
 tools/VPUPlay.c:screen_setup 20 0.6: as the code was when the gate came
 tools/common/vc_names.c:codec_name 24 0.6: as the code was when the gate came
 tools/vctest/decode.c:codec_of 41 0.6: as the code was when the gate came
-tools/vctest/decode.c:decode_loop 23 0.6: as the code was when the gate came
+tools/vctest/decode.c:decode_loop 22 0.6: as the code was when the gate came
 tools/vctest/decode.c:decode_summary 23 0.6: as the code was when the gate came
-tools/vctest/decode.c:do_decode 49 0.6: as the code was when the gate came
+tools/vctest/decode.c:do_decode 46 0.6: as the code was when the gate came
 tools/vctest/decode.c:fill_packet 19 0.6: as the code was when the gate came
 tools/vctest/decode.c:handle_frame 37 0.6: as the code was when the gate came
 tools/vctest/decode.c:load_ref 21 0.6: as the code was when the gate came

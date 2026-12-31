@@ -75,10 +75,11 @@
  * the table, so either side reads a newer peer as far as its own sizeof and
  * an older one as far as the peer's Size.  1.0 is the first; 1.1 added
  * VCB_OutputFrame() and VCSessionParams.CodecTag, 1.2 VCSessionParams.Skip,
- * 1.3 VCCodecInfo.BitDepth.
+ * 1.3 VCCodecInfo.BitDepth, 1.4 the kind VCK_Presenter with
+ * VCSessionParams.Screen, Layer and InputCached, and VCSPF_SourceRect.
  */
 #define VCB_ABI_VERSION_MAJOR 1
-#define VCB_ABI_VERSION_MINOR 3
+#define VCB_ABI_VERSION_MINOR 4
 #define VCB_ABI_VERSION ((VCB_ABI_VERSION_MAJOR << 16) | VCB_ABI_VERSION_MINOR)
 #define VCB_ABI_MAJOR(v) ((v) >> 16)
 #define VCB_ABI_MINOR(v) ((v) & 0xffffu)
@@ -108,6 +109,7 @@
 #define VCSPF_RequestKeyFrame (1UL << 1)
 #define VCSPF_OutputGeometry (1UL << 2) /* OutputFormat/Width/Height/Pitch, DestRect, KeepAspect: the output set is remade */
 #define VCSPF_Skip (1UL << 3)           /* Skip (ABI 1.2): a decoder that cannot skip answers VCERR_UNSUPPORTED, which the frontend drops */
+#define VCSPF_SourceRect (1UL << 4)     /* SourceRect (ABI 1.4): a presenter shows another part; other kinds read it at the open only */
 
 /*
  * A session's tags, parsed (VCB_OpenSession(), VCB_SetAttrs()).  Each field
@@ -144,6 +146,9 @@ struct VCSessionParams
 	ULONG ColorSpace;                    /* VCCS_*: an encoder's or a converter's input pictures; a decoder: in place of the stream's */
 	ULONG CodecTag;                      /* VCA_CodecTag: the container's FourCC for the codec, 0 none (ABI 1.1) */
 	ULONG Skip;                          /* VCA_Skip: VCSK_*, what a decoder may leave out (ABI 1.2) */
+	APTR Screen;                         /* VCA_Screen: a presenter's struct Screen * (ABI 1.4) */
+	ULONG Layer;                         /* VCA_Layer: a presenter's layer, 0 the film's (ABI 1.4) */
+	ULONG InputCached;                   /* VCA_InputCached: the 68k writes a presenter's imported frames (ABI 1.4) */
 };
 
 /* The matrix_coefficients of H.264 and H.265 (Table E-5 of both) whose matrix a VCCS_* names */

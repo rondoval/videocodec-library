@@ -56,6 +56,7 @@ add_executable(VCTest
     vctest/vctest.c
     vctest/status.c
     vctest/decode.c
+    vctest/present.c
     vctest/picture.c
     vctest/image.c
     vctest/datatype.c

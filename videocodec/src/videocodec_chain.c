@@ -17,6 +17,11 @@
  * task.  A new shape opens a new converter; the old one stays open while
  * the client holds frames of it, and closes when the last comes back.
  *
+ * A client that shows the decoder's pictures itself (a presenter, VCK_Presenter)
+ * asks for them unconverted (VCA_Unconverted): the converter is let go, and
+ * the decoder's frames are the client's until it releases them.  It can ask
+ * for the converter's again at any time.
+ *
  * Every function calls one backend: the generated VCB_* calls go through a
  * local VCBackendBase, so the other backend is reached through a helper
  * (decoder_release(), converter_send() and so on).
@@ -26,6 +31,7 @@
 #include <picture_place.h>
 #include <videocodec_private.h>
 
+#define CHAIN_HELD_MAX 64         /* frames a client can hold: all of the decoder's, and as many of its converters' */
 #define CHAIN_FRAMES_MAX 32       /* decoder frames a chain imports into its converter: a DPB of 16 and the client's few */
 #define CHAIN_DECODER_ABI_MINOR 1 /* the backend ABI 1.x a chained decoder needs: VCB_OutputFrame() */
 
@@ -37,11 +43,11 @@ struct chain_import
 	BOOL sent; /* in the converter until it returns it, with the decoder's picture or the end mark */
 };
 
-/* One of the converters' output frames in the client's hands */
+/* A frame in the client's hands: one of the converters' output frames, or one of the decoder's own (VCA_Unconverted) */
 struct chain_held
 {
 	struct VCFrame *frame;
-	APTR converter; /* the one it came from: the current one, or one of an old shape kept open for it */
+	APTR converter; /* the one it came from: the current one, or one of an old shape kept open for it; NULL for the decoder's own */
 };
 
 /*
@@ -55,12 +61,13 @@ struct vc_chain
 	APTR converter;                          /* its session; NULL until the stream's shape is known */
 	struct VCSessionParams converter_params; /* its open but the input side: the client's output side and signal */
 	struct VCStreamInfo shape;               /* the decoder's last stream info: the converter's input side */
+	BOOL unconverted;                        /* the client takes the decoder's frames as they are (VCA_Unconverted): no converter */
 	BOOL info_pending;                       /* VCEV_StreamInfo for the client, with the converter's output */
 	BOOL end_pending;                        /* the decoder's end came; it goes on once an import is free */
 	struct chain_import *end_import;         /* the import carrying the end mark through the converter, or NULL */
 	struct chain_import imports[CHAIN_FRAMES_MAX];
 	ULONG import_count;
-	struct chain_held held[CHAIN_FRAMES_MAX]; /* the frames the client holds */
+	struct chain_held held[CHAIN_HELD_MAX];   /* the frames the client holds */
 	ULONG held_count;
 };
 
@@ -149,27 +156,34 @@ ULONG chain_output_formats(struct VideoCodecBase *base, const struct vc_backend 
  * @params:  the session's parameters; with a chain, the decoder's: its native output
  * @decoder: the decoder's backend
  * @row:     its row that won
+ * @wish:    what the open's tags ask of a chain
  * @err:     where the error goes: 0 when no chain is needed, else why none could be made
  *
  * A decoder asked for an output format its row does not write needs one;
  * any other session, no format (the native output), one of the row's, or a
- * row that names none (it writes all) needs none.  The converter gets the
- * client's output side and signal; the decoder writes its own frames at the
- * stream's size.
+ * row that names none (it writes all) needs none.  A client that asks for
+ * the decoder's own frames as well (VCA_Unconverted, VCA_UnconvertedCount)
+ * gets one for a format of the row's too, where a converter joins the two:
+ * a decoder that converts by itself has no such frames to hand out.  The
+ * converter gets the client's output side and signal; the decoder writes
+ * its own frames at the stream's size, with as many beyond what the stream
+ * needs as the client holds unconverted (VCA_UnconvertedCount).
  *
  * Return: the chain, or NULL.
  */
 struct vc_chain *chain_open(struct VideoCodecBase *base, struct VCSessionParams *params, const struct vc_backend *decoder,
-                            const struct VCCodecInfo *row, LONG *err)
+                            const struct VCCodecInfo *row, const struct vc_chain_wish *wish, LONG *err)
 {
 	*err = 0;
 	ULONG asked = vc_format_mask(params->OutputFormat);
-	if (!row_chains(row) || params->OutputFormat == 0 || (row->OutputFormats & asked) != 0)
+	BOOL row_writes_asked = (row->OutputFormats & asked) != 0; /* the decoder writes the format by itself */
+	BOOL wants_decoder_frames = wish->unconverted || wish->unconverted_count != 0;
+	if (!row_chains(row) || params->OutputFormat == 0 || (row_writes_asked && !wants_decoder_frames))
 		return NULL;
 	struct vc_backend *converter = converter_for(base, decoder, row, asked);
 	if (converter == NULL)
 	{
-		*err = VCERR_UNSUPPORTED;
+		*err = row_writes_asked ? 0 : VCERR_UNSUPPORTED;
 		return NULL;
 	}
 
@@ -182,6 +196,7 @@ struct vc_chain *chain_open(struct VideoCodecBase *base, struct VCSessionParams 
 	}
 
 	chain->converter_backend = converter;
+	chain->unconverted = wish->unconverted;
 	chain->converter_params = (struct VCSessionParams){
 	    .Size = sizeof(struct VCSessionParams),
 	    .Codec = VCC_Raw,
@@ -206,7 +221,7 @@ struct vc_chain *chain_open(struct VideoCodecBase *base, struct VCSessionParams 
 	params->OutputPitch = 0;
 	params->HaveDestRect = 0;
 	params->KeepAspect = 0;
-	params->OutputCount = 0;
+	params->OutputCount = wish->unconverted_count;
 	params->OutputSize = 0;
 	return chain;
 }
@@ -302,37 +317,41 @@ static void import_returned(struct VCSession *session, struct chain_import *impo
 }
 
 /**
- * held_add() - Note one of the converter's frames going to the client.
- * @chain: the chain
- * @frame: the frame
+ * held_add() - Note a frame going to the client.
+ * @chain:     the chain
+ * @frame:     the frame
+ * @converter: the converter whose output frame it is; NULL for one of the decoder's own
  *
  * A frame past the table's room is not noted: its release goes to the
- * current converter, and an old one is not kept open for it.
+ * current converter, and an old one is not kept open for it.  The table
+ * holds twice the frames a decoder can have (CHAIN_FRAMES_MAX), so its own
+ * frames fit beside as many of the converters'.
  */
-static void held_add(struct vc_chain *chain, struct VCFrame *frame)
+static void held_add(struct vc_chain *chain, struct VCFrame *frame, APTR converter)
 {
-	if (chain->held_count < CHAIN_FRAMES_MAX)
-		chain->held[chain->held_count++] = (struct chain_held){.frame = frame, .converter = chain->converter};
+	if (chain->held_count < CHAIN_HELD_MAX)
+		chain->held[chain->held_count++] = (struct chain_held){.frame = frame, .converter = converter};
 }
 
 /**
  * held_take() - Take a frame the client gave back off the table.
- * @chain: the chain
- * @frame: the frame
+ * @chain:     the chain
+ * @frame:     the frame
+ * @converter: gets the converter it came from, NULL for one of the decoder's own; left alone for a frame not noted
  *
- * Return: the converter it came from, NULL for a frame not noted.
+ * Return: TRUE for a frame that was noted.
  */
-static APTR held_take(struct vc_chain *chain, const struct VCFrame *frame)
+static BOOL held_take(struct vc_chain *chain, const struct VCFrame *frame, APTR *converter)
 {
 	for (ULONG i = 0; i < chain->held_count; i++)
 	{
 		if (chain->held[i].frame != frame)
 			continue;
-		APTR converter = chain->held[i].converter;
+		*converter = chain->held[i].converter;
 		chain->held[i] = chain->held[--chain->held_count];
-		return converter;
+		return TRUE;
 	}
-	return NULL;
+	return FALSE;
 }
 
 /**
@@ -616,6 +635,43 @@ static enum poll_result picture_send(struct VCSession *session, struct VCItem *i
 }
 
 /**
+ * picture_pass_unconverted() - Hand a decoder's picture to the client as it is (VCA_Unconverted).
+ * @chain: the chain
+ * @item:  the decoder's VCIT_Frame: the client's
+ *
+ * The frame is noted as the decoder's own, so that its release finds the
+ * decoder even after the client has asked for converted pictures again.
+ *
+ * Return: POLL_FOR_CLIENT.
+ */
+static enum poll_result picture_pass_unconverted(struct vc_chain *chain, const struct VCItem *item)
+{
+	held_add(chain, item->u.Frame, NULL);
+	return POLL_FOR_CLIENT;
+}
+
+/**
+ * shape_take() - Act on the decoder's stream info: open the converter for the new shape, or pass it on unconverted.
+ * @session: the session
+ * @item:    the decoder's VCEV_StreamInfo; the client's when the pictures go unconverted, or the error
+ *
+ * Return: POLL_USED when the converter opened (the client's info is next,
+ * chain_poll()); POLL_FOR_CLIENT with the decoder's own info, or the error.
+ */
+static enum poll_result shape_take(struct VCSession *session, struct VCItem *item)
+{
+	struct vc_chain *chain = session->chain;
+	chain->shape = item->u.Event.Stream;
+	if (chain->unconverted)
+		return POLL_FOR_CLIENT; /* the frames it gets are the decoder's: so is their shape */
+	LONG err = converter_open(session);
+	if (err == 0)
+		return POLL_USED;
+	event_item(item, VCEV_Error, err);
+	return POLL_FOR_CLIENT;
+}
+
+/**
  * converter_poll() - Poll the converter once (VCB_Poll()).
  * @session: the session, its converter open
  * @item:    the client's item
@@ -632,7 +688,7 @@ static enum poll_result converter_poll(struct VCSession *session, struct VCItem 
 	if (VCB_Poll(chain->converter, item) == 0)
 		return POLL_NOTHING;
 	if (item->Type == VCIT_Frame)
-		held_add(chain, item->u.Frame);
+		held_add(chain, item->u.Frame, chain->converter);
 	if (item->Type == VCIT_Frame || item->Type == VCIT_Event)
 		return POLL_FOR_CLIENT;
 	if (item->Type == VCIT_FrameReturned)
@@ -649,9 +705,10 @@ static enum poll_result converter_poll(struct VCSession *session, struct VCItem 
  * @session: the session
  * @item:    the client's item
  *
- * A frame goes into the converter (picture_send()); the stream info opens
- * the converter for its shape; the end waits for an import (end_send()); a
- * packet and any other event are the client's.
+ * A frame goes into the converter (picture_send()), or to the client as it
+ * is (picture_pass_unconverted()); the stream info opens the converter for its shape
+ * (shape_take()); the end waits for an import (end_send()); a packet and
+ * any other event are the client's.
  *
  * Return: what the poll gave.
  */
@@ -662,20 +719,13 @@ static enum poll_result decoder_poll(struct VCSession *session, struct VCItem *i
 	if (VCB_Poll(session->handle, item) == 0)
 		return POLL_NOTHING;
 	if (item->Type == VCIT_Frame)
-		return picture_send(session, item);
+		return chain->unconverted ? picture_pass_unconverted(chain, item) : picture_send(session, item);
 	if (item->Type != VCIT_Event)
 		return POLL_FOR_CLIENT; /* a packet back */
 	switch (item->u.Event.Event)
 	{
 	case VCEV_StreamInfo:
-	{
-		chain->shape = item->u.Event.Stream;
-		LONG err = converter_open(session);
-		if (err == 0)
-			return POLL_USED; /* the client's info is next (chain_poll()) */
-		event_item(item, VCEV_Error, err);
-		return POLL_FOR_CLIENT;
-	}
+		return shape_take(session, item);
 	case VCEV_EndOfStream:
 		chain->end_pending = TRUE;
 		return POLL_USED;
@@ -753,20 +803,25 @@ struct VCFrame *chain_import_frame(struct VCSession *session, APTR data)
 }
 
 /**
- * chain_release_frame() - Give a converter one of its output frames back (VC_ReleaseFrame()).
+ * chain_release_frame() - Give a frame back to where it came from (VC_ReleaseFrame()).
  * @session: the session
  * @frame:   the frame
  *
- * The frame goes to the converter it came from; one of an old shape closes
- * with the last of its frames.  A frame not noted goes to the current one.
+ * A converter's output frame goes to the converter it came from; one of an
+ * old shape closes with the last of its frames.  One of the decoder's own
+ * (VCA_Unconverted) goes to the decoder.  A frame not noted goes to the
+ * current converter.
  */
 void chain_release_frame(struct VCSession *session, struct VCFrame *frame)
 {
 	struct vc_chain *chain = session->chain;
 	struct Library *VCBackendBase = chain->converter_backend->library;
-	APTR converter = held_take(chain, frame);
-	if (converter == NULL)
-		converter = chain->converter;
+	APTR converter = chain->converter;
+	if (held_take(chain, frame, &converter) && converter == NULL)
+	{
+		decoder_release(session, frame);
+		return;
+	}
 	if (converter == NULL)
 		return;
 	VCB_ReleaseFrame(converter, frame);
@@ -791,6 +846,46 @@ LONG chain_flush(struct VCSession *session)
 	LONG converter_err = chain->converter != NULL ? converter_flush(session) : 0;
 	chain->end_pending = FALSE;
 	return err != 0 ? err : converter_err;
+}
+
+/**
+ * chain_set_unconverted() - Hand the decoder's pictures out as they are, or the converter's again (VCA_Unconverted).
+ * @session:     the session
+ * @unconverted: TRUE for the decoder's own
+ *
+ * For the decoder's own the converter is let go (converter_retire()): the
+ * pictures it was converting are dropped.  For the converter's again it is
+ * opened for the stream's shape, if that is known, with what
+ * chain_set_attrs() last kept as its output.  The client asked for the
+ * change, so it gets no VCEV_StreamInfo for it, nor one that was still to
+ * come for a new shape.  Frames the client holds stay its own across the
+ * change, and go back to where they came from; output frames it imported
+ * into the converter are gone with that converter.  An end of the stream
+ * that was on its way through the converter is told all the same.
+ *
+ * Return: 0, or the converter's error: the decoder's own frames then go on.
+ */
+LONG chain_set_unconverted(struct VCSession *session, BOOL unconverted)
+{
+	struct vc_chain *chain = session->chain;
+	if (chain->unconverted == unconverted)
+		return 0;
+	chain->unconverted = unconverted;
+	if (unconverted)
+	{
+		if (chain->end_import != NULL)
+			chain->end_pending = TRUE; /* the end mark was in the converter: it goes to the client from here */
+		converter_retire(session);
+		chain->info_pending = FALSE;
+		return 0;
+	}
+	if (chain->shape.Width == 0)
+		return 0; /* no stream info yet: the converter opens with it */
+	LONG err = converter_open(session);
+	chain->info_pending = FALSE;
+	if (err != 0)
+		chain->unconverted = TRUE; /* no converter: the decoder's own frames go on */
+	return err;
 }
 
 /**
@@ -839,7 +934,8 @@ void chain_close(struct VideoCodecBase *base, struct VCSession *session)
 	{
 		APTR converter = chain->held[0].converter;
 		held_forget(chain, converter);
-		VCB_CloseSession(converter);
+		if (converter != NULL) /* NULL: the decoder's own frames, which go with the decoder */
+			VCB_CloseSession(converter);
 	}
 	FreeMem(chain, sizeof(*chain));
 	session->chain = NULL;

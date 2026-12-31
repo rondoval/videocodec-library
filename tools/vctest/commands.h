@@ -26,7 +26,7 @@
 extern struct Library *VideoCodecBase;
 
 #define IDLE_MS 5000 /* nothing moved for this long: stuck */
-#define ARGS_MAX 28  /* the longest template's entries; parse_rest() refuses a longer one */
+#define ARGS_MAX 32  /* the longest template's entries; parse_rest() refuses a longer one */
 
 /* What every command gets */
 struct tool
@@ -67,6 +67,13 @@ extern const char page_template[];
 extern const char screen_template[];
 extern const char hold_template[];
 extern const char probe_template[];
+
+/* present.c: DECODE's PRESENT.  Every call does nothing for a NULL state */
+struct present;
+struct present *present_new(struct tool *t, BOOL wanted);
+BOOL present_frame(struct present *p, struct VCFrame *f, ULONG color_space);
+void present_poll(struct present *p, struct VCSession *decoder);
+BOOL present_close(struct present *p, struct VCSession *decoder);
 
 int do_status(struct tool *t, LONG *args);
 int do_codecs(struct tool *t, LONG *args);

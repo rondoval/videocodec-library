@@ -193,7 +193,9 @@ static void poll_format_changed(struct vc_session *session, struct mmal_buffer *
  * the VPU, the token included; the token with a picture is the kind's
  * (token_returned).  An object filled before the latest flush (still in
  * transfer, or queued here, when the VPU let go of the rest) goes back too:
- * the client sees nothing from before a flush.  An end of stream is queued
+ * the client sees nothing from before a flush.  A picture can also come from
+ * before the flush in an object sent after it, which only the kind can tell
+ * (session_ops.output_current).  An end of stream is queued
  * as an event, after the picture it came with, once the client has sent its
  * end mark: before that it is the VPU's answer to a port being disabled.
  * In a failed session every object stays home.
@@ -218,6 +220,8 @@ static struct vc_object *poll_output_returned(struct vc_session *session, struct
 	PERF_ADD(&session->base->perf, VCPERF_OUT_VPU, object->stamp);
 	BOOL end = (buffer->flags & MMAL_BUFFER_HEADER_FLAG_EOS) != 0; /* read now: the token may be freed below */
 	BOOL stale = object->flushes != session->flushes;
+	if (buffer->length != 0 && session->ops->output_current != NULL && !session->ops->output_current(session, buffer))
+		stale = TRUE; /* a picture the VPU held through the flush, for want of a frame to put it in */
 	BOOL for_client = FALSE;
 	if (buffer->length == 0)
 		output_object_send(session, object, "an empty output back"); /* nothing in it: back to be filled */
@@ -845,8 +849,8 @@ LONG ports_flush(struct vc_session *session, struct mmal_port *const *ports, u32
  * The kind's ports in the pipeline's order; without a flush of its own, the
  * input and the output while it runs (between the stream's shape and the
  * output's start it is down).  Pictures the VPU had already handed back (in
- * transfer, or queued here) are dropped as they come
- * (poll_output_returned()).
+ * transfer, or queued here) are dropped as they come, and so are those a
+ * decoder still held (poll_output_returned()).
  *
  * Return: 0, VCERR_BADSTATE for a failed session, or the error.
  */

@@ -160,6 +160,8 @@ struct session_ops
 	void (*frame_released)(struct vc_session *session);
 	/* The output waits to start (OUTPUT_START_PENDING): start it */
 	LONG (*output_start)(struct vc_session *session);
+	/* A picture came back: FALSE if it was decoded before the last flush, else its time made the client's again; NULL: every picture counts */
+	BOOL (*output_current)(struct vc_session *session, struct mmal_buffer *buffer);
 	/* Flush the kind's ports in the pipeline's order; NULL: the input and the running output */
 	LONG (*flush)(struct vc_session *session);
 	/* Change a running session (VC_SetAttrs()) */

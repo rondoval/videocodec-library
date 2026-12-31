@@ -37,6 +37,19 @@
 #define MJPEG_MAX_WIDTH 4096u            /* mjpeg_size_ok() */
 #define MJPEG_MAX_HEIGHT 1920u
 #define H264_NAL_END_OF_SEQUENCE 10      /* nal_unit_type: no picture after it needs one before it */
+/*
+ * A flush empties the decoder's ports, but not the pictures it has decoded
+ * and holds because the client had every output frame: those come out after
+ * the flush, in the frames the client gives back then.  So each packet's
+ * time goes to the VPU with the count of flushes before it added above the
+ * time's own bits, and a picture whose time carries another count is from
+ * before the last flush.  The time is moved up first, so that a time before
+ * zero stays above zero on the way.
+ */
+#define TIME_FLUSH_SHIFT 48u                        /* the flush count stands from this bit on */
+#define TIME_SPAN ((s64)1 << TIME_FLUSH_SHIFT)      /* the times of one flush count: 8.9 years of microseconds */
+#define TIME_ZERO (TIME_SPAN / 2)                   /* where the client's time 0 lies in them */
+#define TIME_FLUSH_COUNTS 0x4000u                   /* flush counts told apart: the sum stays an s64 above zero */
 #define H264_PROFILE_HIGH 100            /* profile_idc; the later ones allow 4:2:2, 4:4:4 or more than 8 bits */
 #define H264_PROFILE_CAVLC444 44         /* CAVLC 4:4:4 Intra, numbered below High */
 
@@ -752,6 +765,38 @@ static LONG decoder_check_input(struct vc_session *session, const UBYTE *data, u
 }
 
 /**
+ * time_for_vpu() - A packet's time as it goes to the VPU: marked with the session's flush count.
+ * @session: the session
+ * @time:    the client's time
+ *
+ * Return: the marked time; an unknown time, and one too far from zero to be marked, as MMAL_TIME_UNKNOWN.
+ */
+static s64 time_for_vpu(const struct vc_session *session, VCTime time)
+{
+	if (time == VC_TIME_UNKNOWN || time < -TIME_ZERO || time >= TIME_ZERO)
+		return MMAL_TIME_UNKNOWN;
+	return time + TIME_ZERO + (s64)(session->flushes % TIME_FLUSH_COUNTS) * TIME_SPAN;
+}
+
+/**
+ * decoder_output_current() - Whether a picture was decoded after the last flush; its time made the client's again.
+ * @session: the session
+ * @buffer:  the picture's buffer, back from the VPU
+ *
+ * A picture without a time cannot be told, and counts as current.
+ *
+ * Return: FALSE for a picture from before the last flush.
+ */
+static BOOL decoder_output_current(struct vc_session *session, struct mmal_buffer *buffer)
+{
+	if (buffer->pts == MMAL_TIME_UNKNOWN)
+		return TRUE;
+	u32 flushes = (u32)(buffer->pts >> TIME_FLUSH_SHIFT);
+	buffer->pts = (buffer->pts & (TIME_SPAN - 1)) - TIME_ZERO;
+	return flushes == session->flushes % TIME_FLUSH_COUNTS;
+}
+
+/**
  * decoder_end_send() - Send the client's last packet, and the end mark behind it.
  * @session: an H.264 decoder session, started, its end-of-sequence unit home
  * @object:  the packet's object, in the client's hands
@@ -767,7 +812,7 @@ static LONG decoder_check_input(struct vc_session *session, const UBYTE *data, u
  */
 static LONG decoder_end_send(struct vc_session *session, struct vc_object *object, const struct VCPacket *packet, ULONG flags)
 {
-	LONG error = object_send(session, object, packet->Length, flags & ~(ULONG)MMAL_BUFFER_HEADER_FLAG_EOS, packet->Pts);
+	LONG error = object_send(session, object, packet->Length, flags & ~(ULONG)MMAL_BUFFER_HEADER_FLAG_EOS, time_for_vpu(session, packet->Pts));
 	if (error != 0)
 		return error;
 	error = object_send(session, session->sequence_end, session->sequence_end->capacity,
@@ -810,7 +855,7 @@ static LONG decoder_send_packet(struct vc_session *session, struct vc_object *ob
 	if (end && !empty && session->sequence_end != NULL && session->sequence_end->buffer.state < BUF_VPU)
 		error = decoder_end_send(session, object, packet, flags);
 	else
-		error = object_send(session, object, packet->Length, flags, packet->Pts);
+		error = object_send(session, object, packet->Length, flags, time_for_vpu(session, packet->Pts));
 	if (error != 0 || !end)
 		return error;
 	if (empty)
@@ -896,6 +941,7 @@ const struct session_ops decoder_ops = {
     .format_changed = decoder_format_changed,
     .frame_released = output_change_release,
     .output_start = isp_output_start,
+    .output_current = decoder_output_current,
     .flush = decoder_flush,
     .set_attrs = decoder_set_attrs,
 };

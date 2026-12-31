@@ -70,7 +70,7 @@
 
 const char decode_template[] =
     "FILE/A,REF/K,OUT/K,FRAMES/N,NOHASH/S,ENCODING/K,VERBOSE/S,FRAMED/S,FPS/N,OUTFORMAT/K,FLUSH/N,BACKEND/K,EXTRADATA/S,PAD/N,NOPTS/S,NORATE/S,PACKET/N,"
-    "HASHES/S,CONFIG/K,TAG/K,KEEP/S,RESIGNAL/N,IMPORT/K/N,IMPORTFRAMES/K/N,WIDTH/K/N,HEIGHT/K/N,COLORSPACE/K,AGAIN/K/N,UNCONVERTED/K,SWITCH/K/N,PRESENT/S";
+    "HASHES/S,CONFIG/K,TAG/K,KEEP/S,RESIGNAL/N,IMPORT/K/N,IMPORTFRAMES/K/N,WIDTH/K/N,HEIGHT/K/N,COLORSPACE/K,AGAIN/K/N,UNCONVERTED/K,SWITCH/K/N,PRESENT/S,STARVE/S";
 
 enum
 {
@@ -104,7 +104,8 @@ enum
 	ARG_AGAIN,
 	ARG_UNCONVERTED,
 	ARG_SWITCH,
-	ARG_PRESENT
+	ARG_PRESENT,
+	ARG_STARVE
 };
 
 #define DECODE_PACKETS 4               /* the session's input packets */
@@ -116,6 +117,7 @@ enum
 #define FRAME_ROW_ALIGN 128u /* an imported frame's memory: rows and columns of any layout fit in */
 #define FRAME_HEIGHT_ALIGN 64u
 #define FRAME_PLANES_FACTOR 2u /* bytes per pixel the memory gives: 4:2:0's 1.5 and its padding */
+#define STARVE_TICKS 25       /* STARVE: so long the decoder stands without a frame before the flush, in ticks of 20 ms */
 #define UNCONVERTED_FRAMES 4u  /* UNCONVERTED: the decoder's own frames the rig asks for (VCA_UnconvertedCount) */
 
 struct decode
@@ -156,6 +158,10 @@ struct decode
 	ULONG flush_at, au_index, after_flush, stale, untimed;
 	LONG flush_rc;
 	BOOL flushed;
+	/* STARVE: the flush comes while the rig holds every frame of the decoder's own */
+	BOOL starve;
+	struct VCFrame *starved[UNCONVERTED_FRAMES];
+	ULONG starved_n;
 	struct VCPacket *idle[DECODE_PACKETS]; /* packets the session handed back with nothing left to send */
 	ULONG idle_n;
 	/* KEEP: each picture held until the next comes */
@@ -770,14 +776,54 @@ static LONG stream_restart(struct decode *d)
 }
 
 /**
+ * starve_hold() - STARVE: keep a picture that comes when the flush is due, so that the decoder runs out of frames.
+ * @d: the decode
+ * @f: the picture
+ *
+ * Return: TRUE when the picture is kept: the flush gives it back.
+ */
+static BOOL starve_hold(struct decode *d, struct VCFrame *f)
+{
+	if (!d->starve || d->flushed || d->frames < d->flush_at || d->starved_n == UNCONVERTED_FRAMES)
+		return FALSE;
+	d->starved[d->starved_n++] = f;
+	return TRUE;
+}
+
+/**
+ * starve_release() - Give kept pictures back to the decoder, the newest first.
+ * @d:    the decode
+ * @left: how many stay kept
+ */
+static void starve_release(struct decode *d, ULONG left)
+{
+	while (d->starved_n > left)
+		VC_ReleaseFrame(d->s, d->starved[--d->starved_n]);
+}
+
+/**
  * decode_flush() - FLUSH: the stream again from its start, in mid-stream.
  * @d: the decode
+ *
+ * With STARVE the flush waits until the rig holds every frame the decoder
+ * has, and a while longer: the decoder then has pictures decoded and no
+ * frame to put them in.  All but one frame go back just before the flush and
+ * the last one after it, as a player's do that drops the pictures it had
+ * waiting and keeps the one on its display.
  */
 static void decode_flush(struct decode *d)
 {
+	if (d->starve && d->starved_n < UNCONVERTED_FRAMES)
+		return;
+	if (d->starve)
+	{
+		Delay(STARVE_TICKS);
+		starve_release(d, 1);
+	}
 	kv_unum("flush.after", d->frames);
 	d->flush_rc = stream_restart(d);
 	kv_num("flush.rc", d->flush_rc);
+	starve_release(d, 0);
 }
 
 /**
@@ -1204,6 +1250,8 @@ static void frame_dispose(struct decode *d, struct VCFrame *f)
 {
 	if (f->Format != d->unconverted_format && present_frame(d->present, f, d->si.ColorSpace))
 		return;
+	if (starve_hold(d, f))
+		return;
 	if (d->keep)
 		keep_frame(d, f);
 	else
@@ -1449,6 +1497,7 @@ int do_decode(struct tool *t, LONG *args)
 	d.flush_at = arg_num(args, ARG_FLUSH, 0);
 	d.again = arg_num(args, ARG_AGAIN, 0);
 	d.keep = args[ARG_KEEP] != 0;
+	d.starve = args[ARG_STARVE] != 0;
 	d.keep_sessions_min = NO_LIMIT;
 	d.resignal_at = arg_num(args, ARG_RESIGNAL, 0);
 	d.import_packets = arg_num(args, ARG_IMPORT, 0);

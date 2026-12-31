@@ -129,6 +129,17 @@ def test_flush_replays(device, material, extra):
     assert r.num("flush.stale") == 0 and r.num("flush.untimed") == 0
 
 
+@pytest.mark.covers("VC_Flush")
+def test_flush_drops_the_pictures_that_waited_for_a_frame(device, material):
+    """VC_Flush() while the client holds every one of the decoder's own frames, as a player does whose film stands
+    still: the decoder has pictures decoded and no frame to put them in.  None of them comes after the flush, in
+    the frames the client gives back around it."""
+    r = decode(device, material, "clip42.h264", "FRAMED NOHASH FLUSH 100 UNCONVERTED YUYV STARVE", ref=False, timeout=120)
+    assert r.passed, r.kv.get("fail")
+    assert r.num("flush.rc") == 0 and r.num("flush.frames") > 0
+    assert r.num("flush.stale") == 0 and r.num("flush.untimed") == 0
+
+
 AGAIN = 3  # ends of stream behind the first, each with a flush and the stream again
 
 

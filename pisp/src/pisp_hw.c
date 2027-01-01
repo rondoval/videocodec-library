@@ -42,9 +42,27 @@
 #define IOMMU_CONTROL 0x00u
 #define IOMMU_CONTROL_TRANSLATES BIT(0)
 
-/* The oldest mailbox.resource with MB_GetMaxClockRate() and MB_GetConfiguredClockRate() */
-#define MAILBOX_VERSION 1u
-#define MAILBOX_REVISION 3u
+/* The firmware's property messages, for the two clock rates mailbox.resource has calls for only from version 1.3 */
+#define TAG_GET_CLOCK_RATE 0x00030002u     /* the rate a clock is set to, also while it is off */
+#define TAG_GET_MAX_CLOCK_RATE 0x00030004u /* a clock's highest rate */
+#define MAILBOX_REQUEST 0u                 /* a message's code as sent: a request */
+#define MAILBOX_OK BIT(31)                 /* its code as answered: the request was understood */
+#define TAG_RESPONSE BIT(31)               /* a tag's length word as answered: bit 31 set, the tag answered */
+#define MAILBOX_END_TAG 0u                 /* the tag that ends a message */
+
+/* The words of a message that asks for one rate of a clock: one tag, the clock in, the rate out */
+enum rate_word : u8
+{
+	MSG_SIZE,    /* the message's bytes */
+	MSG_CODE,    /* MAILBOX_REQUEST; MAILBOX_OK when answered */
+	TAG_ID,      /* TAG_GET_CLOCK_RATE or TAG_GET_MAX_CLOCK_RATE */
+	TAG_BUFFER,  /* the tag's value buffer in bytes: the clock and the rate */
+	TAG_LENGTH,  /* the request's bytes, the clock; answered, TAG_RESPONSE with the answer's bytes */
+	VALUE_CLOCK, /* the clock id */
+	VALUE_RATE,  /* the rate, in Hz, answered */
+	MSG_END,     /* MAILBOX_END_TAG */
+	MSG_WORDS,   /* the message's length in words */
+};
 
 /* The state of a clock.  MB_FAILED has every bit set, CLOCK_STATE_MISSING too. */
 #define CLOCK_STATE_ON BIT(0)
@@ -129,20 +147,43 @@ BOOL pisp_hw_reaches(const struct pisp_block *block, CONST_APTR address, u32 byt
  * mailbox_open() - Find mailbox.resource.
  * @base: the library base; its MailboxBase is set on success
  *
- * Return: TRUE if the resource is there and has all the calls used here.
+ * Return: TRUE if the resource is there.
  */
 static BOOL mailbox_open(struct PispBase *base)
 {
 	struct ExecBase *SysBase = base->SysBase;
-	struct Library *mailbox = OpenResource((CONST_STRPTR)MAILBOXNAME);
-	if (mailbox == NULL || mailbox->lib_Version < MAILBOX_VERSION ||
-	    (mailbox->lib_Version == MAILBOX_VERSION && mailbox->lib_Revision < MAILBOX_REVISION))
-	{
-		Kprintf("[pisp] no mailbox.resource %ld.%ld or newer\n", (ULONG)MAILBOX_VERSION, (ULONG)MAILBOX_REVISION);
-		return FALSE;
-	}
-	base->MailboxBase = mailbox;
-	return TRUE;
+	base->MailboxBase = OpenResource((CONST_STRPTR)MAILBOXNAME);
+	if (base->MailboxBase == NULL)
+		Kprintf("[pisp] no mailbox.resource\n");
+	return base->MailboxBase != NULL;
+}
+
+/**
+ * clock_rate() - Ask the firmware for one rate of a clock.
+ * @MailboxBase: mailbox.resource
+ * @tag:         TAG_GET_CLOCK_RATE or TAG_GET_MAX_CLOCK_RATE
+ * @clock:       the clock id
+ *
+ * The resource has calls for these only from version 1.3 (an Emu68 of 26.0
+ * has 1.2), so the property message is built here: that works with every
+ * version.
+ *
+ * Return: the rate in Hz; MB_FAILED if the firmware did not answer the message and its tag.
+ */
+static ULONG clock_rate(APTR MailboxBase, ULONG tag, ULONG clock)
+{
+	ULONG command[MSG_WORDS] = {
+	    [MSG_SIZE] = sizeof(command),
+	    [MSG_CODE] = MAILBOX_REQUEST,
+	    [TAG_ID] = tag,
+	    [TAG_BUFFER] = (VALUE_RATE - VALUE_CLOCK + 1) * sizeof(ULONG),
+	    [TAG_LENGTH] = sizeof(command[VALUE_CLOCK]),
+	    [VALUE_CLOCK] = clock,
+	    [MSG_END] = MAILBOX_END_TAG,
+	};
+	MB_RawCommand(command);
+	const BOOL answered = command[MSG_CODE] == MAILBOX_OK && (command[TAG_LENGTH] & TAG_RESPONSE) != 0;
+	return answered ? command[VALUE_RATE] : MB_FAILED;
 }
 
 /**
@@ -176,14 +217,14 @@ static BOOL clock_on(struct PispBase *base)
 	APTR MailboxBase = base->MailboxBase;
 
 	/* the rate that is set: MB_GetClockRate() measures, and reads 0 for a clock that is off */
-	base->clock_rate_found = MB_GetConfiguredClockRate(clock);
+	base->clock_rate_found = clock_rate(MailboxBase, TAG_GET_CLOCK_RATE, clock);
 	if (base->clock_rate_found == MB_FAILED)
 		return FALSE;
 	base->clock_state_found = MB_GetClockState(clock);
 	if ((base->clock_state_found & CLOCK_STATE_MISSING) != 0)
 		return FALSE;
 
-	const u32 highest = MB_GetMaxClockRate(clock);
+	const u32 highest = clock_rate(MailboxBase, TAG_GET_MAX_CLOCK_RATE, clock);
 	if (highest == MB_FAILED || highest == 0)
 		return FALSE;
 

@@ -56,8 +56,18 @@ def test_the_block_is_found_where_the_tree_says(run):
     assert (tree["reaches_ram"], tree["reaches_registers"], tree["reaches_past_end"]) == ("yes", "no", "no")
 
 
+def test_the_block_is_found_on_emu68_26_too(run):
+    """Emu68 26.0 gives no 68k address in the block's node: the registers and the IOMMU are found in the blocks of
+    host addresses it maps (/emu68/bcm2712-mmio), at the same places."""
+    (tree,) = run("pi5")
+    assert tree["found"] == "yes"
+    assert (int(tree["regs"], 16), int(tree["iommu"], 16)) == (0xF6880000, 0xF6005100)
+    assert (tree["translated"], int(tree["clock"])) == ("yes", 7)
+    assert (int(tree["interrupt_cells"]), int(tree["interrupt"])) == (3, 0x48)
+    assert (tree["reaches_ram"], tree["reaches_registers"]) == ("yes", "no")
+
+
 @pytest.mark.parametrize("tree", ["cm4", "cm4-guest", "pi3", "pi3-guest",   # boards without the block
-                                  "pi5",                                    # no 68k address for its registers
                                   "pisp-disabled", "pisp-no-clock", "pisp-other-clock", "pisp-iommu-lost",
                                   "pisp-no-interrupt",
                                   "pisp-offset",                            # RAM at other addresses than the 68k's
@@ -114,7 +124,6 @@ def test_a_clock_found_running_keeps_running(run):
     ((f"mailbox=2,{LOWEST},0",), TRANSPORT),            # the clock stays at the rate that reads as off
     ((f"mailbox=3,{LOWEST},0",), TRANSPORT),            # the firmware has no such clock
     ((f"mailbox=4,{LOWEST},0",), TRANSPORT),            # no mailbox.resource
-    ((f"mailbox=5,{LOWEST},0",), TRANSPORT),            # mailbox.resource 1.2
     (("held=1",), TRANSPORT),                           # another driver has the block
 ])
 def test_a_block_that_cannot_be_used_is_left_alone(run, words, error):
@@ -129,10 +138,13 @@ def test_a_block_that_cannot_be_used_is_left_alone(run, words, error):
     assert (up["forbids"], up["semaphores"]) == ("0", "0")
 
 
-def test_an_old_mailbox_is_not_called(run):
-    """mailbox.resource 1.2 ends before the calls of 1.3: a jump there would crash."""
-    *_, up = run("pi5-guest", f"mailbox=5,{LOWEST},0", "up")
-    assert requests(up) == []
+def test_an_old_mailbox_serves_as_well(run):
+    """mailbox.resource 1.2, of Emu68 26.0, ends before the two calls of 1.3 for a clock's rates: the block comes up
+    through the calls it has, and a jump past its end would end the run."""
+    *_, good = run("pi5-guest", f"mailbox=0,{LOWEST},0", "up")
+    *_, old = run("pi5-guest", f"mailbox=5,{LOWEST},0", "up")
+    assert (int(old["error"]), old["up"]) == (0, "yes")
+    assert requests(old) == requests(good) != []
 
 
 def test_a_translating_iommu_keeps_the_clock_off(run):

@@ -37,12 +37,15 @@
 #define MODEL_RATE_LOWEST 500000000u /* what a Pi 5's firmware leaves the clock at */
 #define MODEL_RATE_HIGHEST 910000000u
 #define MAILBOX_SLOTS 14u
+/* The resource of an Emu68 after 26.0, and the one of 26.0, which ends before the last two calls */
+#define MODEL_MAILBOX_VERSION 1u
+#define MODEL_MAILBOX_REVISION 3u
+#define MODEL_MAILBOX_OLD_REVISION 2u
 /* mailbox.resource's calls about a clock (mailbox_lib.sfd) */
+#define LVO_RAW_COMMAND (-6)
 #define LVO_SET_CLOCK_RATE (-24)
 #define LVO_GET_CLOCK_STATE (-30)
 #define LVO_SET_CLOCK_STATE (-36)
-#define LVO_GET_MAX_CLOCK_RATE (-78)
-#define LVO_GET_CONFIGURED_CLOCK_RATE (-84)
 #define CALL_MAILBOX LOGIC_CALL_PROGRAM
 
 enum mailbox_mode
@@ -107,25 +110,19 @@ static ULONG model_state(void)
 }
 
 /**
- * stub_get_configured_clock_rate() - MB_GetConfiguredClockRate().
- * @clock_id: the clock
+ * stub_raw_command() - MB_RawCommand(): the property messages that ask for one rate of a clock.
+ * @command: the message, answered in place
  *
- * Return: the rate that is set, or MB_FAILED.
+ * A firmware that does not answer leaves the message as it was sent.
  */
-static ULONG stub_get_configured_clock_rate(ULONG clock_id asm("d0"))
+static void stub_raw_command(ULONG *command asm("a0"))
 {
-	return model_call("get_rate", clock_id, 0) ? model.rate : MB_FAILED;
-}
-
-/**
- * stub_get_max_clock_rate() - MB_GetMaxClockRate().
- * @clock_id: the clock
- *
- * Return: the highest rate, or MB_FAILED.
- */
-static ULONG stub_get_max_clock_rate(ULONG clock_id asm("d0"))
-{
-	return model_call("get_max", clock_id, 0) ? MODEL_RATE_HIGHEST : MB_FAILED;
+	const BOOL highest = command[TAG_ID] == TAG_GET_MAX_CLOCK_RATE;
+	if (!model_call(highest ? "get_max" : "get_rate", command[VALUE_CLOCK], 0))
+		return;
+	command[MSG_CODE] = MAILBOX_OK;
+	command[TAG_LENGTH] = TAG_RESPONSE | (ULONG)((VALUE_RATE - VALUE_CLOCK + 1) * sizeof(ULONG));
+	command[VALUE_RATE] = highest ? MODEL_RATE_HIGHEST : model.rate;
 }
 
 /**
@@ -171,11 +168,10 @@ static ULONG stub_set_clock_state(ULONG clock_id asm("d0"), ULONG state asm("d1"
 }
 
 static const struct FakeFunction mailbox_functions[] = {
+    {LVO_RAW_COMMAND, (APTR)stub_raw_command},
     {LVO_SET_CLOCK_RATE, (APTR)stub_set_clock_rate},
     {LVO_GET_CLOCK_STATE, (APTR)stub_get_clock_state},
     {LVO_SET_CLOCK_STATE, (APTR)stub_set_clock_state},
-    {LVO_GET_MAX_CLOCK_RATE, (APTR)stub_get_max_clock_rate},
-    {LVO_GET_CONFIGURED_CLOCK_RATE, (APTR)stub_get_configured_clock_rate},
 };
 
 /**
@@ -299,7 +295,7 @@ static BOOL step_mailbox(void *context, const char *prefix, const char *operands
 	model.mode = values[0];
 	model.rate = values[1];
 	model.on = values[2];
-	model.mailbox->lib_Revision = model.mode == MAILBOX_OLD ? MAILBOX_REVISION - 1 : MAILBOX_REVISION;
+	model.mailbox->lib_Revision = model.mode == MAILBOX_OLD ? MODEL_MAILBOX_OLD_REVISION : MODEL_MAILBOX_REVISION;
 	logic_resource("mailbox.resource", model.mode == MAILBOX_NONE ? NULL : model.mailbox);
 	return TRUE;
 }
@@ -461,8 +457,8 @@ int main(int argc, char **argv)
 	base.ram.regions[0] = (struct dma_mem_region){MODEL_RAM_START, MODEL_RAM_END, NULL};
 	model.mailbox = fake_library_create("mailbox.resource", MAILBOX_SLOTS, sizeof(struct Library), NULL, mailbox_functions,
 	                                    LOGIC_COUNT_OF(mailbox_functions));
-	model.mailbox->lib_Version = MAILBOX_VERSION;
-	model.mailbox->lib_Revision = MAILBOX_REVISION;
+	model.mailbox->lib_Version = MODEL_MAILBOX_VERSION;
+	model.mailbox->lib_Revision = MODEL_MAILBOX_REVISION;
 	logic_resource("mailbox.resource", model.mailbox);
 	model.rate = MODEL_RATE_LOWEST;
 	mmio_write32(0x02252701u, model.regs + PISP_REG_VERSION);

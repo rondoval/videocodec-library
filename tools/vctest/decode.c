@@ -183,6 +183,7 @@ struct decode
 	ULONG unconverted_format; /* UNCONVERTED <format>: the format the decoder's own pictures are expected in, VCF_Unknown without */
 	ULONG switch_every, switch_next, switches, converted;
 	BOOL unconverted;   /* the kind asked for now */
+	BOOL has_converter; /* a converter is behind the decoder: else every picture is the decoder's own */
 	ULONG open_format;  /* the format the session is opened for: unconverted_format, else outfmt */
 	ULONG unconverted_count; /* VCA_UnconvertedCount: UNCONVERTED_FRAMES with UNCONVERTED, else the backend's */
 	struct present *present; /* PRESENT: the decoder's own pictures go onto a plane of the display (present.c); else NULL */
@@ -1144,6 +1145,21 @@ static void decode_switch(struct decode *d)
 }
 
 /**
+ * picture_is_converted() - Whether a picture came from the converter behind the decoder.
+ * @d: the decode
+ * @f: the picture
+ *
+ * Where no backend converts (a Pi 5 without its ISP) the session opens for
+ * the decoder's own format alone, and every picture is one of its own.
+ *
+ * Return: TRUE for a converter's picture: one in UNCONVERTED's format of a session that has a converter.
+ */
+static BOOL picture_is_converted(const struct decode *d, const struct VCFrame *f)
+{
+	return d->unconverted_format != VCF_Unknown && d->has_converter && f->Format == d->unconverted_format;
+}
+
+/**
  * frame_take() - Take a picture from the session: check it, or with UNCONVERTED tell which kind it is first.
  * @d: the decode
  * @f: the picture
@@ -1154,7 +1170,7 @@ static void decode_switch(struct decode *d)
  */
 static void frame_take(struct decode *d, const struct VCFrame *f)
 {
-	BOOL converted = d->unconverted_format != VCF_Unknown && f->Format == d->unconverted_format;
+	BOOL converted = picture_is_converted(d, f);
 	if (d->unconverted_format != VCF_Unknown && converted == d->unconverted)
 	{
 		kv_unum("decode.wrong_kind_at", d->frames);
@@ -1248,7 +1264,7 @@ static void unconverted_summary(const struct decode *d)
  */
 static void frame_dispose(struct decode *d, struct VCFrame *f)
 {
-	if (f->Format != d->unconverted_format && present_frame(d->present, f, d->si.ColorSpace))
+	if (!picture_is_converted(d, f) && present_frame(d->present, f, d->si.ColorSpace))
 		return;
 	if (starve_hold(d, f))
 		return;
@@ -1606,6 +1622,7 @@ int do_decode(struct tool *t, LONG *args)
 	kv_str("decode.session", d.s != NULL ? "open" : "refused");
 	kv_str("decode.backend", backend_name);
 	kv_str("decode.converter", converter_name);
+	d.has_converter = converter_name[0] != 0;
 	if (d.s == NULL)
 	{
 		kv_num("error", err);

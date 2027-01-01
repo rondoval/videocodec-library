@@ -72,7 +72,7 @@ offers nothing, which is no error.
 
 | | Pi 3, Pi 4, CM4 | Pi 5 |
 |---|---|---|
-| **Emu68** | 26.0 or newer | newer than 26.0, with `mailbox.resource` 1.3 and the `guest-ranges` property in its device tree |
+| **Emu68** | 26.0 or newer | 26.0 or newer |
 | **`vchiq.device`** | needed | not needed |
 | **`dtoverlay=cma`** in `config.txt` | needed | not needed |
 | **`dtoverlay=videocore,mem=32`** in `config.txt` | for full-screen video | for full-screen video |

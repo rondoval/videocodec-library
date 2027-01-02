@@ -7,7 +7,6 @@
 - **Films in BT.2020 colours** (most 4K and HDR films) have better colours. They still look pale.
 - **On a Pi 5, `VCInfo`, `VCGrab` and other programs say what the Pi 5 has no hardware for.** They
   used to blame the link to the VideoCore.
-- **An Emu68 that is too old no longer crashes the Amiga** when a film or picture is opened.
 
 ## For programmers
 

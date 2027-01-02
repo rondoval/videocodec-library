@@ -233,8 +233,9 @@ receive. Still pictures are available only through these calls.
 The client for the VideoCore's codecs. On a machine whose device tree has no link
 to the VideoCore (a Pi 5) its codec table is empty. The library then reports that
 no backend supports the codec, instead of opening sessions that must fail. The table
-is also empty on an Emu68 without the opcodes for cache maintenance that the backend
-uses, as these would crash the machine there.
+is also empty when the backend was built with Emu68's inline cache opcodes
+(`EMU68_FORCE_LVO_CACHE_OPS=OFF`, which no release is) and this Emu68 does not have them, as
+they would crash the machine there.
 
 ### 5.1 Structure
 
@@ -527,8 +528,8 @@ The older chip (C0) has no 32-bit output. There the block writes a 4:2:2 picture
 twice the width, whose bytes are in the places of 32-bit pixels. The fourth byte is
 then a copy of another one, so the formats with alpha are not offered.
 
-Without the block, with an unknown version of it, or on an Emu68 without the opcodes for
-cache maintenance, the codec table is empty.
+Without the block, or with an unknown version of it, the codec table is empty. So it is in a build
+with the inline cache opcodes on an Emu68 without them.
 
 ### 9.2 Structure
 
@@ -670,8 +671,8 @@ subtitles. The display reads only some memory: on a Pi 4 the first GiB of the
 Pi's RAM. The Pi's decoders have their frames there, so their imports are
 taken; an import elsewhere is refused. The backend's own frames come from a
 pool over that memory, and the data cache is written back before one is shown,
-which needs Emu68's cache opcodes: on an Emu68 without them a session with
-frames of its own is refused, and imports still work.
+through exec. In a build with Emu68's inline cache opcodes, a session with
+frames of its own is refused on an Emu68 without them, and imports still work.
 
 **Timing is the client's.** `VCB_SendFrame()` queues the frame on the plane,
 which shows it from the next vertical blank on, as a whole. One frame waits at

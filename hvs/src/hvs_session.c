@@ -384,6 +384,7 @@ struct VCFrame *session_import_frame(struct hvs_session *session, ULONG side, AP
 LONG session_send_frame(struct hvs_session *session, struct VCFrame *frame)
 {
 	struct HvsBase *base = session->base;
+	struct ExecBase *SysBase = base->SysBase;
 	APTR VideoPlaneBase = base->VideoPlaneBase;
 	struct hvs_frame *f = frame_of(session, frame);
 	if (f == NULL)
